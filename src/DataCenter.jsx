@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AppNavigation from './AppNavigation.jsx';
 import * as XLSX from 'xlsx';
 import { transactionFingerprint } from './data-center-import-utils.js';
-import { findCounterpartyRule } from './finance-classification.js';
+import { applyCounterpartyRule, createCounterpartyRule, findCounterpartyRule } from './finance-classification.js';
 import './data-center.css';
 
 const STORAGE_KEY = 'nifinance-data-center-v1';
@@ -657,11 +657,9 @@ export default function DataCenter() {
     let nextRules = rules;
     let nextTransactions = transactions.map(t => t.id === id ? next : t);
     if (learn) {
-      const key = norm(next.counterparty);
-      nextRules = [...rules.filter(r => r.key !== key), { key, counterparty: next.counterparty, category: next.category, role: next.role, updatedAt: new Date().toISOString() }];
-      nextTransactions = nextTransactions.map(t => norm(t.counterparty) === key
-        ? { ...t, category: next.category, role: next.role, status: 'classified', confidence: 'Rule' }
-        : t);
+      const rule = createCounterpartyRule(next, next.category, next.role);
+      nextRules = [...rules.filter(r => r.key !== rule.key), rule];
+      nextTransactions = applyCounterpartyRule(transactions, rule).transactions;
     }
     const nextPayload = { ...saved, transactions: nextTransactions, rules: nextRules };
     setCloudStatus('saving');
