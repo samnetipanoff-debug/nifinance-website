@@ -15,8 +15,9 @@ test('creates a validated counterparty rule from an explicitly selected category
     '2026-12-02T00:00:00.000Z'
   );
   assert.deepEqual(rule, {
-    key: 'ооо ромашка',
+    key: 'ооо ромашка|unknown',
     counterparty: 'ООО Ромашка',
+    direction: 'unknown',
     category: 'Suppliers & materials',
     role: 'supplier',
     updatedAt: '2026-12-02T00:00:00.000Z'
@@ -30,14 +31,17 @@ test('applies a rule only to exact normalized counterparty matches and preserves
     { id: '1', counterparty: 'ООО Ромашка', amount: -10, category: 'Unclassified' },
     { id: '2', counterparty: 'ооо   РОМАШКА', amount: -20, category: 'Other expenses' },
     { id: '3', counterparty: 'Ромашка LLC', amount: -30, category: 'Unclassified' },
-    { id: '4', counterparty: '', amount: -40, category: 'Unclassified' }
+    { id: '4', counterparty: '', amount: -40, category: 'Unclassified' },
+    { id: '5', counterparty: 'ООО Ромашка', amount: 50, category: 'Customer refunds' }
   ];
   const result = applyCounterpartyRule(source, {
     counterparty: 'ООО Ромашка',
+    direction: 'expense',
     category: 'Suppliers & materials',
     role: 'supplier'
   });
   assert.deepEqual(result.changedIndices, [0, 1]);
+  assert.equal(result.transactions[4], source[4], 'an incoming refund must not inherit an outgoing supplier rule');
   assert.equal(result.transactions[0].status, 'classified');
   assert.equal(result.transactions[0].confidence, 'Rule');
   assert.equal(result.transactions[1].category, 'Suppliers & materials');
