@@ -24,6 +24,7 @@ test('creates a validated counterparty rule from an explicitly selected category
   });
   assert.throws(() => createCounterpartyRule({ counterparty: '' }, 'Other expenses'), /контрагент/i);
   assert.throws(() => createCounterpartyRule({ counterparty: 'Vendor' }, ''), /статью/i);
+  assert.throws(() => createCounterpartyRule({ counterparty: 'Vendor', amount: -10 }, 'Unclassified'), /подтверждённую статью/i);
 });
 
 test('applies a rule only to exact normalized counterparty matches and preserves unrelated rows', () => {
