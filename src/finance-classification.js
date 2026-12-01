@@ -6,15 +6,19 @@ export const normalizeCounterparty = (value = '') => String(value)
   .replace(/[^a-z0-9а-яё]+/gi, ' ')
   .trim();
 
+const directionOf = transaction => Number(transaction?.amount) > 0 ? 'income' : Number(transaction?.amount) < 0 ? 'expense' : 'unknown';
+
 export function createCounterpartyRule(transaction, category, role, updatedAt = new Date().toISOString()) {
   const counterparty = String(transaction?.counterparty || '').trim();
   const normalized = normalizeCounterparty(counterparty);
   const selectedCategory = String(category || '').trim();
   if (!normalized) throw new Error('Для правила нужен подтверждённый контрагент.');
   if (!selectedCategory) throw new Error('Сначала выберите статью операции.');
+  const direction = directionOf(transaction);
   return {
-    key: normalized,
+    key: normalized + '|' + direction,
     counterparty,
+    direction,
     category: selectedCategory,
     role: String(role || transaction?.role || 'unknown'),
     updatedAt
@@ -22,13 +26,17 @@ export function createCounterpartyRule(transaction, category, role, updatedAt = 
 }
 
 export function applyCounterpartyRule(transactions, rule) {
-  const key = normalizeCounterparty(rule?.counterparty || rule?.key || '');
-  if (!key || !String(rule?.category || '').trim()) {
+  const counterpartyKey = normalizeCounterparty(rule?.counterparty || '');
+  const direction = String(rule?.direction || '');
+  const key = counterpartyKey && direction ? counterpartyKey + '|' + direction : counterpartyKey;
+  if (!counterpartyKey || !String(rule?.category || '').trim()) {
     throw new Error('Правило должно содержать контрагента и статью.');
   }
   const changedIndices = [];
   const nextTransactions = (Array.isArray(transactions) ? transactions : []).map((transaction, index) => {
-    if (normalizeCounterparty(transaction?.counterparty) !== key) return transaction;
+    const transactionKey = normalizeCounterparty(transaction?.counterparty);
+    const transactionDirection = directionOf(transaction);
+    if (transactionKey !== counterpartyKey || (direction && transactionDirection !== direction)) return transaction;
     changedIndices.push(index);
     return {
       ...transaction,
