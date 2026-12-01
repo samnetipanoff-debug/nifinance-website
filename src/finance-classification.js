@@ -90,3 +90,46 @@ export function findCounterpartyRule(transaction, rules = []) {
     list.find(rule => rule.key === counterpartyKey && (!rule.direction || rule.direction === direction)) ||
     null;
 }
+
+const textOf = transaction => [
+  transaction?.category,
+  transaction?.description,
+  transaction?.counterparty,
+  transaction?.role
+].filter(Boolean).join(' ').toLowerCase();
+
+export function financialLane(transaction = {}) {
+  const text = textOf(transaction);
+  const category = String(transaction?.category || '').toLowerCase();
+  if (/internal transfers?|own account|между своими счетами|внутренн.*перевод|перевод между собственн|собственный сч[её]т/.test(text) || category === 'internal transfers') return 'treasury';
+  if (/loan|credit received|loan principal|principal repayment|займ|заем|кредит|тело кредита|погашение основного долга/.test(text) || /^loans (received|issued|repayments)$/.test(category)) return 'financing';
+  if (/tax|налог|ндфл|ндс|страхов.*взнос|пфр|соц.*взнос/.test(text)) return 'tax';
+  if (/salary|payroll|зарплат|аванс|отпускн|преми/.test(text)) return 'people';
+  if (/refund|возврат|сторно/.test(text)) return 'refund';
+  if (/rent|аренд|коммунал|электроэнерг/.test(text)) return 'operations';
+  if (Number(transaction?.amount) > 0) return 'revenue';
+  if (Number(transaction?.amount) < 0) return 'expenses';
+  return 'review';
+}
+
+export function potentialDuplicateGroups(transactions = []) {
+  const groups = new Map();
+  (Array.isArray(transactions) ? transactions : []).forEach((transaction, index) => {
+    const fingerprint = String(transaction?.fingerprint || '').trim();
+    const date = String(transaction?.date || transaction?.transaction_date || '').slice(0, 10);
+    const amount = Number(transaction?.amount);
+    const counterparty = normalizeCounterparty(transaction?.counterparty || transaction?.counterparty_name || '');
+    const currency = String(transaction?.currency || '').trim().toUpperCase();
+    const description = normalizeCounterparty(transaction?.description || '');
+    const reference = String(transaction?.reference || '').trim().toLowerCase();
+    if (!date || !Number.isFinite(amount) || !counterparty || !currency) return;
+    const key = fingerprint || [date, counterparty, amount, currency, description, reference].join('|');
+    if (!key.replace(/\|/g, '')) return;
+    const entry = groups.get(key) || [];
+    entry.push({ index, id: transaction?.id || transaction?.fingerprint || String(index), transaction });
+    groups.set(key, entry);
+  });
+  return [...groups.entries()]
+    .filter(([, entries]) => entries.length > 1)
+    .map(([key, entries]) => ({ key, count: entries.length, entries }));
+}
