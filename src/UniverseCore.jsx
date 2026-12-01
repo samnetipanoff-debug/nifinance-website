@@ -66,7 +66,7 @@ export default function UniverseCore(){
  const saveChanges=async(indices)=>{
   if(!credentials)return;setSaving(true);setError('');setNotice('');
   try{const next={...payload,transactions:payload.transactions.map((t,i)=>{if(!indices.includes(i)||!drafts[i])return t;return {...t,...drafts[i],status:'classified',confidence:'Confirmed'}})};
-   await apiSave(next,credentials);setPayload(next);setDrafts(s=>{const n={...s};indices.forEach(i=>delete n[i]);return n});setNotice('Изменения сохранены в Neon.');}
+   const changed=next.transactions.filter((t,i)=>indices.includes(i));await apiSave({...next,transactions:changed},credentials);setPayload(next);setDrafts(s=>{const n={...s};indices.forEach(i=>delete n[i]);return n});setNotice('Изменения сохранены в Neon.');}
   catch(e){setError(e.message)}finally{setSaving(false)}
  };
  const saveAllDrafts=()=>saveChanges(Object.keys(drafts).map(Number));
