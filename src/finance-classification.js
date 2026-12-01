@@ -102,6 +102,7 @@ export function financialLane(transaction = {}) {
   const text = textOf(transaction);
   const category = String(transaction?.category || '').toLowerCase();
   if (/internal transfers?|own account|между своими счетами|внутренн.*перевод|перевод между собственн|собственный сч[её]т/.test(text) || category === 'internal transfers') return 'treasury';
+  if (/owner contribution|owner withdrawal|capital contribution|equity|инвестици.*собственник|вклад собственник|взнос собственник|изъятие собственник|дивиденд/.test(text) || /^(owner contributions|owner withdrawals|investments)$/.test(category)) return 'equity';
   if (/loan|credit received|loan principal|principal repayment|займ|заем|кредит|тело кредита|погашение основного долга/.test(text) || /^loans (received|issued|repayments)$/.test(category)) return 'financing';
   if (/tax|налог|ндфл|ндс|страхов.*взнос|пфр|соц.*взнос/.test(text)) return 'tax';
   if (/salary|payroll|зарплат|аванс|отпускн|преми/.test(text)) return 'people';
@@ -123,7 +124,7 @@ export function potentialDuplicateGroups(transactions = []) {
     const description = normalizeCounterparty(transaction?.description || '');
     const reference = String(transaction?.reference || '').trim().toLowerCase();
     if (!date || !Number.isFinite(amount) || !counterparty || !currency) return;
-    const key = fingerprint || [date, counterparty, amount, currency, description, reference].join('|');
+    const key = fingerprint || [accountingBasisOf(transaction), date, counterparty, amount, currency, description, reference].join('|');
     if (!key.replace(/\|/g, '')) return;
     const entry = groups.get(key) || [];
     entry.push({ index, id: transaction?.id || transaction?.fingerprint || String(index), transaction });
