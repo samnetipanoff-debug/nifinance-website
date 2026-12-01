@@ -99,6 +99,8 @@ test('matches direction-specific rules first and keeps legacy counterparty rules
 test('separates treasury transfers and financing from operating income and expenses', () => {
   assert.equal(financialLane({ amount: -500, category: 'Internal transfers', description: 'Transfer to own account' }), 'treasury');
   assert.equal(financialLane({ amount: 1000, category: 'Loans received' }), 'financing');
+  assert.equal(financialLane({ amount: 5000, category: 'Owner contributions' }), 'equity');
+  assert.equal(financialLane({ amount: -250, category: 'Investments' }), 'equity');
   assert.equal(financialLane({ amount: -100, category: 'Rent & utilities' }), 'operations');
   assert.equal(financialLane({ amount: 250, category: 'Revenue' }), 'revenue');
 });
