@@ -14,13 +14,15 @@ export function createCounterpartyRule(transaction, category, role, updatedAt = 
   const selectedCategory = String(category || '').trim();
   if (!normalized) throw new Error('Для правила нужен подтверждённый контрагент.');
   if (!selectedCategory || ['needs review', 'unclassified', 'не определено', 'требует проверки'].includes(selectedCategory.toLowerCase())) throw new Error('Сначала выберите подтверждённую статью операции.');
+  const selectedRole = String(role || transaction?.role || 'unknown');
+  if (!selectedRole || ['unknown', 'unconfirmed'].includes(selectedRole.toLowerCase())) throw new Error('Сначала укажите роль контрагента.');
   const direction = directionOf(transaction);
   return {
     key: normalized + '|' + direction,
     counterparty,
     direction,
     category: selectedCategory,
-    role: String(role || transaction?.role || 'unknown'),
+    role: selectedRole,
     updatedAt
   };
 }
