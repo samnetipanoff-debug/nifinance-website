@@ -234,14 +234,14 @@ export default function Universe4(){
    ctx.font='10px ui-monospace,Menlo,monospace';const labelBoxes=[];let zoomLabels=0;
    named.forEach(n=>{const p=P.get(n);if(!p)return;const c=DIRECTIONS[n.dir].color;
     // Subsection labels are a camera-zoom layer, not a hover-only affordance.
-    const zoomLayer=D<540&&!n.hub&&!n.apiId&&p.f>.34&&p.k>F/900;
+    const zoomLayer=D<620&&!n.hub&&!n.apiId&&p.f>.12;
     const focusedLayer=focus===n.dir&&!n.hub&&!n.apiId;
     const show=n.hub?(focus<0||focus===n.dir)&&!sel||n===sel:(n.apiId?(n===hov||n===sel):(zoomLayer||focusedLayer||n===hov||n===sel));
     if(!show||!live(n)&&n!==sel)return;
     const label=n.name.length>27?n.name.slice(0,24)+'…':n.name;
     const width=ctx.measureText(label).width+18,height=19,x=p.x-width/2,y=p.y-(n.hub?16:12)-height/2;
     if(!n.hub&&!n.apiId&&n!==hov&&n!==sel){
-      if(zoomLabels>=28)return;
+      if(zoomLabels>=40)return;
       if(labelBoxes.some(b=>x<b.x+b.w+5&&x+width+5>b.x&&y<b.y+b.h+4&&y+height+4>b.y))return;
       labelBoxes.push({x,y,w:width,h:height});zoomLabels++;
     }
