@@ -80,7 +80,7 @@ test('marks only complete and classified transactions as reporting-ready', () =>
     status: 'review'
   });
   assert.equal(incomplete.ready, false);
-  assert.deepEqual(incomplete.issues.sort(), ['amount', 'basis', 'category', 'counterparty', 'date', 'status']);
+  assert.deepEqual(incomplete.issues.sort(), ['amount', 'basis', 'category', 'counterparty', 'date', 'role', 'status']);
 });
 
 test('matches direction-specific rules first and keeps legacy counterparty rules compatible', () => {
