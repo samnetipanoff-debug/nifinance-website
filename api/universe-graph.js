@@ -73,9 +73,8 @@ export default async function handler(req,res){
    const basis=String(sourceData.basis||sourceData.accountingBasis||sourceData.sourceBasis||sourceData.sourceType||tx.basis||tx.accountingBasis||tx.sourceBasis||tx.sourceType||'unknown');
    const currency=String(tx.currency||'').toUpperCase()||'UNSPECIFIED';
    const label=clean(tx.description||counterparty||category||`Transaction ${index+1}`,180);
-   add('transaction',id,label,{transactionKey:id,date,amount:Number(tx.amount||0),currency,direction:tx.direction||null,category,counterparty,basis,source:tx.source||null,status:tx.status||null,reference:tx.reference||null,description:clean(tx.description||'',500)});
-   if(tx.counterparty_id){edge(objectKey('counterparty',tx.counterparty_id),nodeId,'counterparty-transaction','counterparty of transaction');}
-   if(tx.category_id){edge(objectKey('category',tx.category_id),nodeId,'category-transaction','classified as');}
+   // Individual bank transactions stay in the drill-down dataset, never as sphere labels.
+   // The sphere represents business domains and master-data nodes; detailed statements open on demand.
    let linkedToCrm=false;
    const confirmed=manualByKey.get(id)||[];
    if(confirmed.length){
