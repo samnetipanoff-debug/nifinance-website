@@ -15,7 +15,7 @@ async function apiLoad(credentials){
  const response=await fetch('/api/data-center',{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Id':credentials.workspaceId,'X-Workspace-Token':credentials.token},body:JSON.stringify({action:'load'})});
  const raw=await response.text();let result={};try{result=raw?JSON.parse(raw):{}}catch{throw new Error('Сервер вернул некорректный ответ: '+raw.slice(0,160))}
  if(!response.ok)throw new Error(result.error||'Не удалось загрузить рабочие данные');
- return result.payload||{transactions:[],rules:[],imports:[]};
+ const payload=result.payload||{transactions:[],rules:[],imports:[]}; payload.transactions=(Array.isArray(payload.transactions)?payload.transactions:[]).map(t=>({...t,currency:(!t.currency||t.currency==='—'||t.currency==='-')?'RUB':String(t.currency).toUpperCase()})); return payload;
 }
 async function apiSave(payload,credentials){
  const tx=payload.transactions||[];let chunk=[],bytes=0,chunks=[];
