@@ -3,15 +3,15 @@ import AppNavigation from './AppNavigation.jsx';
 
 const DIRECTIONS = [
  {id:'marketing',name:'Marketing',color:'#ff9f43',metric:'Demand generation',items:['Brand','Traffic','Content','Advertising','SEO','Analytics']},
- {id:'sales',name:'Sales',color:'#4dd4ac',metric:'Commercial conversion',items:['Leads','CRM','Sales funnel','Average check','Repeat sales','Sales team']},
+ {id:'sales',name:'Sales',color:'#4dd4ac',metric:'Commercial conversion',items:['Leads','CRM','Sales funnel','Customers','Revenue','Customer refunds','Average check','Repeat sales','Sales team']},
  {id:'production',name:'Production',color:'#5aa9ff',metric:'Service delivery',items:['Raw materials','Capacity','Quality','Defects','Inventory']},
- {id:'finance',name:'Finance',color:'#f5d547',metric:'Capital & performance',items:['Revenue','Margin','Cash flow','Budget','Debt','Taxes']},
- {id:'people',name:'People',color:'#ff6b8a',metric:'Team & organisation',items:['Hiring','Training','Motivation','Turnover','Managers']},
+ {id:'finance',name:'Finance',color:'#f5d547',metric:'Capital & performance',items:['Margin','Cash flow','Budget','Debt','Taxes','Bank accounts','Internal transfers','Loans','Bank fees','Counterparties','Reporting','Data quality']},
+ {id:'people',name:'People',color:'#ff6b8a',metric:'Team & organisation',items:['Hiring','Training','Motivation','Turnover','Managers','Payroll','Payroll taxes']},
  {id:'product',name:'Product',color:'#b58cff',metric:'Product & customer value',items:['Assortment','Price','Positioning','Service','Reviews']},
- {id:'operations',name:'Operations',color:'#7ee0ff',metric:'Operational flow',items:['Processes','Suppliers','Delivery','Automation','Regulations']},
+ {id:'operations',name:'Operations',color:'#7ee0ff',metric:'Operational flow',items:['Processes','Suppliers','Procurement','Rent & utilities','Delivery','Logistics','Automation','Regulations','Operating expenses']},
  {id:'strategy',name:'Strategy',color:'#d0d0e0',metric:'Direction & investment',items:['Goals','Market','Competitors','Risks','Investments']}
 ];
-const LINKS = [['Traffic','Leads'],['Leads','Sales funnel'],['Sales funnel','Revenue'],['Revenue','Margin'],['Raw materials','Margin'],['Defects','Margin'],['Quality','Reviews'],['Reviews','Brand'],['Brand','Traffic'],['Price','Average check'],['Average check','Revenue'],['Hiring','Capacity'],['Motivation','Sales team'],['Sales team','Sales funnel'],['Suppliers','Raw materials'],['Capacity','Inventory'],['Inventory','Delivery'],['Cash flow','Budget'],['Budget','Advertising'],['Automation','Processes'],['Processes','Quality'],['Training','Quality'],['Turnover','Hiring'],['Repeat sales','Revenue'],['Assortment','Capacity'],['Service','Repeat sales'],['Analytics','Budget'],['Content','SEO'],['SEO','Traffic'],['Advertising','Traffic'],['Positioning','Brand'],['Regulations','Processes'],['Taxes','Cash flow'],['Debt','Cash flow'],['Managers','Motivation'],['Market','Positioning'],['Goals','Budget'],['Investments','Capacity'],['Competitors','Price'],['Risks','Investments'],['CRM','Analytics'],['Revenue','Cash flow']];
+const LINKS = [['Traffic','Leads'],['Leads','Sales funnel'],['Sales funnel','Revenue'],['Revenue','Margin'],['Raw materials','Margin'],['Defects','Margin'],['Quality','Reviews'],['Reviews','Brand'],['Brand','Traffic'],['Price','Average check'],['Average check','Revenue'],['Hiring','Capacity'],['Motivation','Sales team'],['Sales team','Sales funnel'],['Suppliers','Raw materials'],['Capacity','Inventory'],['Inventory','Delivery'],['Cash flow','Budget'],['Budget','Advertising'],['Automation','Processes'],['Processes','Quality'],['Training','Quality'],['Turnover','Hiring'],['Repeat sales','Revenue'],['Assortment','Capacity'],['Service','Repeat sales'],['Analytics','Budget'],['Content','SEO'],['SEO','Traffic'],['Advertising','Traffic'],['Positioning','Brand'],['Regulations','Processes'],['Taxes','Cash flow'],['Debt','Cash flow'],['Managers','Motivation'],['Market','Positioning'],['Goals','Budget'],['Investments','Capacity'],['Competitors','Price'],['Risks','Investments'],['CRM','Analytics'],['Revenue','Cash flow'],['Revenue','Customer refunds'],['Cash flow','Bank accounts'],['Bank accounts','Internal transfers'],['Loans','Cash flow'],['Bank fees','Cash flow'],['Taxes','Payroll taxes'],['Payroll taxes','Payroll'],['Suppliers','Procurement'],['Procurement','Operating expenses'],['Rent & utilities','Operating expenses'],['Counterparties','Revenue'],['Counterparties','Suppliers'],['Data quality','Reporting']];
 const TRIAL_RECORDS = [];
 
 function DataWindow({win,onClose,onFront,onMove,onResize}){
@@ -170,16 +170,18 @@ export default function Universe4(){
     if(graphCancelled)return;
     const apiNodeMap=new Map();
     const directionIndex=item=>{
-     const meta=item.meta||{},text=[item.label,meta.category,meta.counterparty,meta.kind,(meta.roles||[]).join(' ')].join(' ').toLowerCase();
+     const meta=item.meta||{},text=[item.label,meta.category,meta.counterparty,meta.kind,meta.description,(meta.roles||[]).join(' ')].join(' ').toLowerCase();
      if(item.type==='contact'||item.type==='deal')return 1;
-     if(item.type==='counterparty')return /client|customer|lead/.test(text)?1:6;
-     if(item.type==='category')return 3;
+     if(item.type==='counterparty')return /client|customer|lead|buyer/.test(text)?1:6;
      if(item.type==='task'||item.type==='channel')return 6;
      if(item.type==='finding')return 7;
+     if(/salary|payroll|employee|wage|аванс|зарплат|отпускн|преми|ндфл|страхов.*взнос/.test(text))return 4;
+     if(/tax|налог|ндс|налогов|пошлин/.test(text))return 3;
+     if(/transfer|internal transfer|собствен.*счет|между счет|перевод между|займ|заем|кредит|loan|bank fee|комисси.*банк/.test(text))return 3;
+     if(/refund|возврат|сторно|sales|client|customer|revenue|invoice|выручк|поступлени от покупател/.test(text))return 1;
+     if(/supplier|delivery|inventory|purchase|закуп|поставщик|аренд|коммунал|логистик|услуг|расход/.test(text))return 6;
      if(/campaign|advert|seo|marketing|content/.test(text))return 0;
-     if(/salary|payroll|employee|hiring/.test(text))return 4;
-     if(/supplier|delivery|inventory|purchase/.test(text))return 6;
-     if(/sales|client|customer|revenue|invoice/.test(text))return 1;
+     if(item.type==='category')return 3;
      return 3;
     };
     (data.nodes||[]).forEach(item=>{
