@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AppNavigation from './AppNavigation.jsx';
 import * as XLSX from 'xlsx';
 import { transactionFingerprint } from './data-center-import-utils.js';
+import { findCounterpartyRule } from './finance-classification.js';
 import './data-center.css';
 
 const STORAGE_KEY = 'nifinance-data-center-v1';
@@ -195,8 +196,7 @@ function guessRole(name, description, direction, category) {
   return 'supplier';
 }
 function classify(row, rules) {
-  const key = norm(row.counterparty);
-  const rule = rules.find(r => r.key && r.key === key);
+  const rule = findCounterpartyRule(row, rules);
   const category = rule?.category || guessCategory(row.description, row.counterparty, row.direction, row.amount);
   const role = rule?.role || guessRole(row.counterparty, row.description, row.direction, category);
   const certain = Boolean(rule) || category !== 'Needs review' && (role === 'tax_authority' || role === 'bank' || role === 'own_account' || /tax|bank fee|internal transfer|refund/i.test(category));
