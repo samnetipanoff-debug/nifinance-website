@@ -40,3 +40,32 @@ export function applyCounterpartyRule(transactions, rule) {
   });
   return { transactions: nextTransactions, changedIndices };
 }
+
+export function accountingBasisOf(transaction = {}) {
+  const basis = String(
+    transaction.accountingBasis ||
+    transaction.basis ||
+    transaction.sourceBasis ||
+    transaction.sourceType ||
+    ''
+  ).toLowerCase();
+  if (['cash', 'cash_basis', 'bank_statement', 'bank statement', 'bank'].includes(basis)) return 'cash';
+  if (['accrual', 'accrual_basis', 'accounting_journal', 'accounting journal', 'crm_export', '1c', '1с'].includes(basis)) return 'accrual';
+  return 'unknown';
+}
+
+export function transactionReadiness(transaction = {}) {
+  const issues = [];
+  const category = String(transaction.category || '').trim().toLowerCase();
+  const status = String(transaction.status || '').trim().toLowerCase();
+  const date = String(transaction.date || '').slice(0, 10);
+  const amount = Number(transaction.amount);
+  const basis = accountingBasisOf(transaction);
+  if (!category || ['needs review', 'unclassified', 'не определено', 'требует проверки'].includes(category)) issues.push('category');
+  if (basis === 'unknown') issues.push('basis');
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) issues.push('date');
+  if (!String(transaction.counterparty || '').trim()) issues.push('counterparty');
+  if (!Number.isFinite(amount) || amount === 0) issues.push('amount');
+  if (/review|pending|unclassified|needs review/.test(status)) issues.push('status');
+  return { ready: issues.length === 0, issues, basis };
+}
