@@ -82,3 +82,28 @@ test('classifies loan proceeds and principal repayments by meaning, including re
   assert.equal(result.cash.financing.loanProceeds, 23000);
   assert.equal(result.cash.financing.principalRepayments, 900);
 });
+
+test('recognizes CRM exports as accrual-basis source records', () => {
+  const result = summarize([
+    { date: '2026-06-01', amount: 750, sourceType: 'crm_export', category: 'Sales income', currency: 'EUR' }
+  ]);
+  assert.equal(result.dataScope.accrualCount, 1);
+  assert.equal(result.dataScope.cashCount, 0);
+  assert.equal(result.managementPnl.status, 'provisional');
+});
+
+test('summarizes the complete ledger without truncating a large workspace', () => {
+  const transactions = Array.from({ length: 11850 }, (_, index) => ({
+    date: '2026-01-01',
+    amount: 1,
+    currency: 'EUR',
+    basis: 'cash',
+    category: 'Sales income',
+    counterparty: 'Customer ' + (index % 20)
+  }));
+  const result = summarize(transactions);
+  assert.equal(result.dataScope.transactionCount, 11850);
+  assert.equal(result.dataScope.cashCount, 11850);
+  assert.equal(result.cash.inflows, 11850);
+  assert.equal(result.cash.monthly[0].count, 11850);
+});
