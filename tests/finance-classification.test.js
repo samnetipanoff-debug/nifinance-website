@@ -48,3 +48,32 @@ test('applies a rule only to exact normalized counterparty matches and preserves
 test('rejects incomplete rules instead of silently changing records', () => {
   assert.throws(() => applyCounterpartyRule([], { counterparty: 'Vendor', category: '' }), /контрагента и статью/i);
 });
+
+import { accountingBasisOf, transactionReadiness } from '../src/finance-classification.js';
+
+test('recognizes source accounting basis without guessing unknown sources', () => {
+  assert.equal(accountingBasisOf({ sourceType: 'bank_statement' }), 'cash');
+  assert.equal(accountingBasisOf({ accountingBasis: 'accrual' }), 'accrual');
+  assert.equal(accountingBasisOf({ sourceType: 'other' }), 'unknown');
+});
+
+test('marks only complete and classified transactions as reporting-ready', () => {
+  const ready = transactionReadiness({
+    date: '2026-11-30',
+    amount: -125.5,
+    counterparty: 'Utility provider',
+    category: 'Rent & utilities',
+    accountingBasis: 'cash',
+    status: 'classified'
+  });
+  assert.equal(ready.ready, true);
+  assert.deepEqual(ready.issues, []);
+  const incomplete = transactionReadiness({
+    amount: 0,
+    category: 'Needs review',
+    sourceType: 'other',
+    status: 'review'
+  });
+  assert.equal(incomplete.ready, false);
+  assert.deepEqual(incomplete.issues.sort(), ['amount', 'basis', 'category', 'counterparty', 'date', 'status']);
+});
