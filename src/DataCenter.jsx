@@ -271,7 +271,7 @@ function readRows(text, rules, fileName, mapping = null) {
     const currencyText = currencyI >= 0 ? get(currencyI) : cells.join(' ');
     const base = {
       id: 'imp-' + Date.now() + '-' + i, date: get(dateI), amount,
-      currency: /€|eur/i.test(currencyText) ? 'EUR' : /\\brsd\\b|дин|rsd/i.test(currencyText) ? 'RSD' : /\\busd\\b|\\$/i.test(currencyText) ? 'USD' : (currencyI < 0 || !get(currencyI).trim() ? 'RUB' : '—'),
+      currency: 'RUB',
       counterparty, description, reference: get(refI), operationType: get(operationTypeI), organization: get(organizationI), bankAccount: get(bankAccountI), source: fileName, status: 'review', category: '', role: '', direction, original: cells
     };
     return classify(base, rules);
@@ -695,7 +695,7 @@ export default function DataCenter() {
   const addManual = e => {
     e.preventDefault();
     const amount = Math.abs(parseAmount(manual.amount)) * (manual.direction === 'income' ? 1 : -1);
-    const row = classify({ ...manual, id: 'manual-' + Date.now(), amount, currency: '—', source: 'Manual entry', sourceType: 'other', accountingBasis: 'unknown', reference: '', original: [], direction: manual.direction }, rules);
+    const row = classify({ ...manual, id: 'manual-' + Date.now(), amount, currency: 'RUB', source: 'Manual entry', sourceType: 'other', accountingBasis: 'unknown', reference: '', original: [], direction: manual.direction }, rules);
     setTransactions(old => [...old, { ...row, category: manual.category, status: manual.category === 'Needs review' ? 'review' : 'classified', confidence: 'Confirmed' }]);
     setManual(v => ({ ...v, counterparty: '', description: '', amount: '' }));
     setTab('transactions');
