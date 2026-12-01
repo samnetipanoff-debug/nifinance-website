@@ -253,6 +253,9 @@ export default async function handler(req, res) {
     }
 
     const currentPayload = workspace.payload || { transactions: [], rules: [] };
+    if (req.method === 'POST' && req.body?.action === 'load') {
+      return send(res, 200, { payload: currentPayload });
+    }
     if (req.method === 'GET') {
       // Backfill normalized tables from existing prototype payloads before returning them.
       await syncNormalizedData(sql, workspaceId, currentPayload);
