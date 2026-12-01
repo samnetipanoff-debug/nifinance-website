@@ -73,6 +73,7 @@ export function transactionReadiness(transaction = {}) {
   if (basis === 'unknown') issues.push('basis');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) issues.push('date');
   if (!String(transaction.counterparty || '').trim()) issues.push('counterparty');
+  if (!String(transaction.role || '').trim() || ['unknown', 'unconfirmed'].includes(String(transaction.role).toLowerCase())) issues.push('role');
   if (!Number.isFinite(amount) || amount === 0) issues.push('amount');
   if (/review|pending|unclassified|needs review/.test(status)) issues.push('status');
   return { ready: issues.length === 0, issues, basis };
