@@ -13,7 +13,7 @@ export function createCounterpartyRule(transaction, category, role, updatedAt = 
   const normalized = normalizeCounterparty(counterparty);
   const selectedCategory = String(category || '').trim();
   if (!normalized) throw new Error('Для правила нужен подтверждённый контрагент.');
-  if (!selectedCategory) throw new Error('Сначала выберите статью операции.');
+  if (!selectedCategory || ['needs review', 'unclassified', 'не определено', 'требует проверки'].includes(selectedCategory.toLowerCase())) throw new Error('Сначала выберите подтверждённую статью операции.');
   const direction = directionOf(transaction);
   return {
     key: normalized + '|' + direction,
