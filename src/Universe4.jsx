@@ -219,7 +219,22 @@ export default function Universe4(){
    edges.forEach(e=>{const a=P.get(e.a),b=P.get(e.b);if(!a||!b)return;const c=DIRECTIONS[e.a.dir].color,f=(a.f+b.f)/2,lit=live(e.a)&&live(e.b);let al=e.t===2?.28:e.t===0?.2:.08;if(sel&&e.t===2&&(e.a===sel||e.b===sel))al=.95;else if(!lit)al*=.25;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle=rgba(e.t===2?'#ffffff':c,al*f);ctx.lineWidth=e.t===2?(al>.5?1.6:.8):.6;ctx.stroke();if(e.t===2&&(lit||al>.5)){const u=(ts/2600+e.ph)%1,px=a.x+(b.x-a.x)*u,py=a.y+(b.y-a.y)*u;ctx.beginPath();ctx.arc(px,py,al>.5?2.6:1.6,0,7);ctx.fillStyle=rgba(DIRECTIONS[e.b.dir].color,(al>.5?1:.7)*f);ctx.fill()}});
    const vis=nodes.filter(n=>P.get(n)).sort((u,v)=>P.get(v).z-P.get(u).z);vis.forEach(n=>{const p=P.get(n),c=DIRECTIONS[n.dir].color,al=(live(n)?1:.2)*p.f,r=Math.max(.6,n.r*p.k*1.1);if(!n.dust){const g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,r*4);g.addColorStop(0,rgba(c,.35*al));g.addColorStop(1,rgba(c,0));ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y,r*4,0,7);ctx.fill()}ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);ctx.fillStyle=n.dust?rgba('#cfd6ee',.5*al):rgba(c,al);ctx.fill()});
    hov=null;let best=14;named.forEach(n=>{const p=P.get(n);if(!p)return;const d=Math.hypot(p.x-mx,p.y-my);if(d<Math.max(best,n.r*p.k*2)&&live(n)){best=d;hov=n}});canvas.style.cursor=hov?'pointer':drag?'grabbing':'grab';
-   named.forEach(n=>{const p=P.get(n);if(!p)return;const c=DIRECTIONS[n.dir].color;const sectionZoom=D<500&&(focus===n.dir||(focus<0&&hov&&hov.dir===n.dir));const show=n.hub?(focus<0||focus===n.dir)&&!sel||n===sel:(n.apiId?(n===hov||n===sel):(sectionZoom||n===hov||n===sel));if(!show||!live(n)&&n!==sel)return;pill(n.name,p.x,p.y-(n.hub?16:12),c,Math.min(1,p.f+.2),n.hub)});
+   const labelBoxes=[];let zoomLabels=0;
+   named.forEach(n=>{const p=P.get(n);if(!p)return;const c=DIRECTIONS[n.dir].color;
+    // Subsection labels are a camera-zoom layer, not a hover-only affordance.
+    const zoomLayer=D<540&&!n.hub&&!n.apiId&&p.f>.34&&p.k>F/900;
+    const focusedLayer=focus===n.dir&&!n.hub&&!n.apiId;
+    const show=n.hub?(focus<0||focus===n.dir)&&!sel||n===sel:(n.apiId?(n===hov||n===sel):(zoomLayer||focusedLayer||n===hov||n===sel));
+    if(!show||!live(n)&&n!==sel)return;
+    const label=n.name.length>27?n.name.slice(0,24)+'…':n.name;
+    const width=ctx.measureText(label).width+18,height=19,x=p.x-width/2,y=p.y-(n.hub?16:12)-height/2;
+    if(!n.hub&&!n.apiId&&n!==hov&&n!==sel){
+      if(zoomLabels>=28)return;
+      if(labelBoxes.some(b=>x<b.x+b.w+5&&x+width+5>b.x&&y<b.y+b.h+4&&y+height+4>b.y))return;
+      labelBoxes.push({x,y,w:width,h:height});zoomLabels++;
+    }
+    pill(n.name,p.x,p.y-(n.hub?16:12),c,Math.min(1,p.f+.2),n.hub)
+   });
    if(sel){const p=P.get(sel);if(p){const c=DIRECTIONS[sel.dir].color,R=16+Math.sin(ts/400)*1.5,a0=ts/700;ctx.lineWidth=2.5;[[0,1.6,c],[2.4,3.3,'#ffffff'],[4,5,c]].forEach(([s0,s1,col])=>{ctx.beginPath();ctx.arc(p.x,p.y,R,a0+s0,a0+s1);ctx.strokeStyle=rgba(col,.9);ctx.stroke()});ctx.lineWidth=1;ctx.beginPath();ctx.arc(p.x,p.y,R+7,0,7);ctx.strokeStyle=rgba(c,.25);ctx.stroke();const l1=sel.hub?'direction':DIRECTIONS[sel.dir].name,l2='influences: '+(sel.out.map(x=>x.name).join(', ')||'—'),l3='depends on: '+(sel.inn.map(x=>x.name).join(', ')||'—');ctx.font='10px ui-monospace,Menlo,monospace';const w=Math.min(300,Math.max(ctx.measureText(l2).width,ctx.measureText(l3).width,110)+22),bx=Math.min(W-w-12,p.x+26),by=Math.min(H-80,p.y+20);ctx.fillStyle='rgba(10,10,16,.88)';ctx.strokeStyle=rgba(c,.6);ctx.lineWidth=1;ctx.beginPath();if(ctx.roundRect)ctx.roundRect(bx,by,w,62,7);else ctx.rect(bx,by,w,62);ctx.fill();ctx.stroke();ctx.textAlign='left';ctx.fillStyle='#fff';ctx.font='bold 11px ui-monospace,Menlo,monospace';ctx.fillText(sel.name,bx+10,by+14);ctx.font='10px ui-monospace,Menlo,monospace';ctx.fillStyle=rgba(c,1);ctx.fillText(l1,bx+10,by+28);ctx.fillStyle='#9a9aae';ctx.fillText(l2.slice(0,44),bx+10,by+42);ctx.fillText(l3.slice(0,44),bx+10,by+55)}}
    raf=requestAnimationFrame(frame)
   }
