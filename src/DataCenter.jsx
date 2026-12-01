@@ -277,8 +277,14 @@ function readRows(text, rules, fileName, mapping = null) {
     return classify(base, rules);
   }).filter(r => looksLikeDate(r.date) && (amountI >= 0 ? looksLikeAmount(r.original[amountI] || '') : ((mappedDebitI >= 0 && looksLikeAmount(r.original[mappedDebitI] || '')) || (mappedCreditI >= 0 && looksLikeAmount(r.original[mappedCreditI] || '')))));
 }
+function normalizeFinancialPayload(payload = {}) {
+  return {
+    ...payload,
+    transactions: (Array.isArray(payload.transactions) ? payload.transactions : []).map(t => ({ ...t, currency: 'RUB' }))
+  };
+}
 function loadSaved() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch { return {}; }
+  try { return normalizeFinancialPayload(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch { return {}; }
 }
 
 async function readApiResponse(response) {
@@ -414,7 +420,7 @@ export default function DataCenter() {
             await savePayloadInBatches(localSnapshot, credentials, 'save');
             setSaved(localSnapshot);
           } else {
-            setSaved(cloudPayload);
+            setSaved(normalizeFinancialPayload(cloudPayload));
           }
           if (cancelled) return;
           setWorkspaceCredentials(credentials);
