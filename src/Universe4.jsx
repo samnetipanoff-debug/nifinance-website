@@ -219,7 +219,7 @@ export default function Universe4(){
    edges.forEach(e=>{const a=P.get(e.a),b=P.get(e.b);if(!a||!b)return;const c=DIRECTIONS[e.a.dir].color,f=(a.f+b.f)/2,lit=live(e.a)&&live(e.b);let al=e.t===2?.28:e.t===0?.2:.08;if(sel&&e.t===2&&(e.a===sel||e.b===sel))al=.95;else if(!lit)al*=.25;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle=rgba(e.t===2?'#ffffff':c,al*f);ctx.lineWidth=e.t===2?(al>.5?1.6:.8):.6;ctx.stroke();if(e.t===2&&(lit||al>.5)){const u=(ts/2600+e.ph)%1,px=a.x+(b.x-a.x)*u,py=a.y+(b.y-a.y)*u;ctx.beginPath();ctx.arc(px,py,al>.5?2.6:1.6,0,7);ctx.fillStyle=rgba(DIRECTIONS[e.b.dir].color,(al>.5?1:.7)*f);ctx.fill()}});
    const vis=nodes.filter(n=>P.get(n)).sort((u,v)=>P.get(v).z-P.get(u).z);vis.forEach(n=>{const p=P.get(n),c=DIRECTIONS[n.dir].color,al=(live(n)?1:.2)*p.f,r=Math.max(.6,n.r*p.k*1.1);if(!n.dust){const g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,r*4);g.addColorStop(0,rgba(c,.35*al));g.addColorStop(1,rgba(c,0));ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y,r*4,0,7);ctx.fill()}ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);ctx.fillStyle=n.dust?rgba('#cfd6ee',.5*al):rgba(c,al);ctx.fill()});
    hov=null;let best=14;named.forEach(n=>{const p=P.get(n);if(!p)return;const d=Math.hypot(p.x-mx,p.y-my);if(d<Math.max(best,n.r*p.k*2)&&live(n)){best=d;hov=n}});canvas.style.cursor=hov?'pointer':drag?'grabbing':'grab';
-   const labelBoxes=[];let zoomLabels=0;
+   ctx.font='10px ui-monospace,Menlo,monospace';const labelBoxes=[];let zoomLabels=0;
    named.forEach(n=>{const p=P.get(n);if(!p)return;const c=DIRECTIONS[n.dir].color;
     // Subsection labels are a camera-zoom layer, not a hover-only affordance.
     const zoomLayer=D<540&&!n.hub&&!n.apiId&&p.f>.34&&p.k>F/900;
