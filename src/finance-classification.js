@@ -93,9 +93,7 @@ export function findCounterpartyRule(transaction, rules = []) {
 
 const textOf = transaction => [
   transaction?.category,
-  transaction?.description,
-  transaction?.counterparty,
-  transaction?.role
+  transaction?.description
 ].filter(Boolean).join(' ').toLowerCase();
 
 export function financialLane(transaction = {}) {
