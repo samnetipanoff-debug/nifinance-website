@@ -77,3 +77,13 @@ export function transactionReadiness(transaction = {}) {
   if (/review|pending|unclassified|needs review/.test(status)) issues.push('status');
   return { ready: issues.length === 0, issues, basis };
 }
+
+export function findCounterpartyRule(transaction, rules = []) {
+  const counterpartyKey = normalizeCounterparty(transaction?.counterparty);
+  if (!counterpartyKey) return null;
+  const direction = directionOf(transaction);
+  const list = Array.isArray(rules) ? rules : [];
+  return list.find(rule => rule.key === counterpartyKey + '|' + direction) ||
+    list.find(rule => rule.key === counterpartyKey && (!rule.direction || rule.direction === direction)) ||
+    null;
+}
