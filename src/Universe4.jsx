@@ -237,7 +237,7 @@ export default function Universe4(){
  return <><AppNavigation /><main className="u4" ref={host}>
   <style>{css}</style><div className="u4-head"><div className="u4-kicker">BUSINESS MAP · EVERYTHING IS CONNECTED</div></div>
   <div className="u4-live"><i/>CONNECTING TO NEON</div>
-  <button className="u4-core-trigger" type="button" onClick={()=>{const next=!coreOpen;setCoreOpen(next);if(next)loadCore();}}>CORE ANALYSIS ↗</button>
+  <button className="u4-core-trigger" type="button" onClick={()=>{window.location.href='/universe-core'}}>ACCOUNTING CORE ↗</button>
   {coreOpen&&<aside className="u4-core-panel">
    <div className="u4-core-head"><b>UNIVERSE CORE / BUSINESS ANALYSIS</b><button type="button" onClick={()=>setCoreOpen(false)}>×</button></div>
    {coreLoading&&<div className="u4-core-loading">CALCULATING FROM LIVE WORKSPACE DATA…</div>}
