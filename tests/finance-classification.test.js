@@ -67,6 +67,7 @@ test('marks only complete and classified transactions as reporting-ready', () =>
     date: '2026-11-30',
     amount: -125.5,
     counterparty: 'Utility provider',
+    role: 'supplier',
     category: 'Rent & utilities',
     accountingBasis: 'cash',
     status: 'classified'
