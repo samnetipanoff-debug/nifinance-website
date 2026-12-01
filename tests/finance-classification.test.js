@@ -55,7 +55,7 @@ test('rejects incomplete rules instead of silently changing records', () => {
   assert.throws(() => applyCounterpartyRule([], { counterparty: 'Vendor', category: '' }), /контрагента и статью/i);
 });
 
-import { accountingBasisOf, findCounterpartyRule, transactionReadiness } from '../src/finance-classification.js';
+import { accountingBasisOf, financialLane, findCounterpartyRule, potentialDuplicateGroups, transactionReadiness } from '../src/finance-classification.js';
 
 test('recognizes source accounting basis without guessing unknown sources', () => {
   assert.equal(accountingBasisOf({ sourceType: 'bank_statement' }), 'cash');
@@ -94,4 +94,24 @@ test('matches direction-specific rules first and keeps legacy counterparty rules
   ];
   assert.equal(findCounterpartyRule(outgoing, rules).category, 'Suppliers & materials');
   assert.equal(findCounterpartyRule(incoming, rules).category, 'Legacy category');
+});
+
+test('separates treasury transfers and financing from operating income and expenses', () => {
+  assert.equal(financialLane({ amount: -500, category: 'Internal transfers', description: 'Transfer to own account' }), 'treasury');
+  assert.equal(financialLane({ amount: 1000, category: 'Loans received' }), 'financing');
+  assert.equal(financialLane({ amount: -100, category: 'Rent & utilities' }), 'operations');
+  assert.equal(financialLane({ amount: 250, category: 'Revenue' }), 'revenue');
+});
+
+test('flags exact duplicate source records but does not merge or delete them', () => {
+  const rows = [
+    { id: 'a', fingerprint: 'cash|same-row', date: '2026-01-01', amount: -50, currency: 'EUR', counterparty: 'Vendor' },
+    { id: 'b', fingerprint: 'cash|same-row', date: '2026-01-01', amount: -50, currency: 'EUR', counterparty: 'Vendor' },
+    { id: 'c', fingerprint: 'cash|different-row', date: '2026-01-01', amount: -50, currency: 'EUR', counterparty: 'Vendor' },
+    { id: 'd', date: '2026-01-02', amount: 25, currency: 'EUR', counterparty: 'Customer' }
+  ];
+  const groups = potentialDuplicateGroups(rows);
+  assert.equal(groups.length, 1);
+  assert.deepEqual(groups[0].entries.map(entry => entry.id), ['a', 'b']);
+  assert.equal(rows.length, 4);
 });
