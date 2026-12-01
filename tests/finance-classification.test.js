@@ -102,6 +102,7 @@ test('separates treasury transfers and financing from operating income and expen
   assert.equal(financialLane({ amount: 5000, category: 'Owner contributions' }), 'equity');
   assert.equal(financialLane({ amount: -250, category: 'Investments' }), 'equity');
   assert.equal(financialLane({ amount: -100, category: 'Rent & utilities' }), 'operations');
+  assert.equal(financialLane({ amount: -100, category: 'Suppliers & materials', counterparty: 'Loan Services Ltd' }), 'expenses');
   assert.equal(financialLane({ amount: 250, category: 'Revenue' }), 'revenue');
 });
 
