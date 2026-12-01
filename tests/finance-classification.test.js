@@ -53,7 +53,7 @@ test('rejects incomplete rules instead of silently changing records', () => {
   assert.throws(() => applyCounterpartyRule([], { counterparty: 'Vendor', category: '' }), /контрагента и статью/i);
 });
 
-import { accountingBasisOf, transactionReadiness } from '../src/finance-classification.js';
+import { accountingBasisOf, findCounterpartyRule, transactionReadiness } from '../src/finance-classification.js';
 
 test('recognizes source accounting basis without guessing unknown sources', () => {
   assert.equal(accountingBasisOf({ sourceType: 'bank_statement' }), 'cash');
@@ -80,4 +80,15 @@ test('marks only complete and classified transactions as reporting-ready', () =>
   });
   assert.equal(incomplete.ready, false);
   assert.deepEqual(incomplete.issues.sort(), ['amount', 'basis', 'category', 'counterparty', 'date', 'status']);
+});
+
+test('matches direction-specific rules first and keeps legacy counterparty rules compatible', () => {
+  const outgoing = { counterparty: 'Vendor', amount: -100 };
+  const incoming = { counterparty: 'Vendor', amount: 100 };
+  const rules = [
+    { key: 'vendor', category: 'Legacy category' },
+    { key: 'vendor|expense', category: 'Suppliers & materials', direction: 'expense' }
+  ];
+  assert.equal(findCounterpartyRule(outgoing, rules).category, 'Suppliers & materials');
+  assert.equal(findCounterpartyRule(incoming, rules).category, 'Legacy category');
 });
