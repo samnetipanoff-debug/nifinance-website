@@ -37,7 +37,7 @@ export function buildPeriodReports(transactions=[],period={}) {
   if(!isTransfer(t)&&!isFinancing(t)&&!isInvesting(t)&&amount!==0){
    const key=currency+'|'+map.code;
    const item=pnlMap.get(key)||{currency,code:map.code,name:map.name,type:map.type,income:0,expenses:0,count:0,provisional:map.confidence==='fallback'};
-   item.count++; if(amount>0)item.income+=amount; else item.expenses+=Math.abs(amount);
+   item.count++; if(map.type==='income_adjustment')item.income+=amount; else if(amount>0)item.income+=amount; else item.expenses+=Math.abs(amount);
    item.provisional=item.provisional||map.confidence==='fallback';pnlMap.set(key,item);pnlIncludedCount++;
   }
   const activity=isTransfer(t)?'transfers':isFinancing(t)?'financing':isInvesting(t)?'investing':'operating';
@@ -71,7 +71,7 @@ export function buildPeriodReports(transactions=[],period={}) {
   {title:'КАПИТАЛ И ОБЯЗАТЕЛЬСТВА',groups:[{title:'Капитал',items:[{name:'Вложенный капитал',amount:null,known:false},{name:'Нераспределённая прибыль',amount:null,known:false}]},{title:'Долгосрочные обязательства',items:[{name:'Кредиты и займы',amount:null,known:false}]},{title:'Краткосрочные обязательства',items:[{name:'Кредиторская задолженность',amount:null,known:false},{name:'Налоги и расчёты с персоналом',amount:null,known:false}]}]}
  ];
  const undatedRows=bank.filter(t=>!dateOf(t));
- const undatedTotals=currencies.map(currency=>{const rows=undatedRows.filter(t=>currencyOf(t)===currency);return {currency,count:rows.length,net:rows.reduce((sum,t)=>sum+amountOf(t),0)};});
+ const undatedCurrencies=[...new Set(undatedRows.map(currencyOf))].sort(); const undatedTotals=undatedCurrencies.map(currency=>{const rows=undatedRows.filter(t=>currencyOf(t)===currency);return {currency,count:rows.length,net:rows.reduce((sum,t)=>sum+amountOf(t),0)};});
  const unclassified=periodRows.filter(t=>laneOf(t).confidence==='fallback');
  return {from,to,periodCount:periodRows.length,currencies,pnlRows,pnlTotals,cashFlowRows,cashFlowTotals,cashRows,balanceKnown,balanceAvailable:balanceKnown,balanceSections,balanceByCurrency,balanceAsOf:to||dates.at(-1)||'',fallbackCount,unclassifiedCount:unclassified.length,pnlIncludedCount,noDateCount:undatedRows.length,undatedRows,undatedTotals,accountChart:MANAGEMENT_CHART};
 }
