@@ -64,7 +64,7 @@ export function buildPeriodReports(transactions=[],period={}) {
  const latestBalances=new Map();
  for(const t of beforeEnd){const raw=t.accountBalance??t.runningBalance??t.balanceAfter??t.closingBalance;if(raw===null||raw===undefined||String(raw).trim()==='')continue;const balance=Number(raw);if(!Number.isFinite(balance))continue;const account=String(t.bankAccount||t.account||t.accountNumber||'Банковский счёт').trim(),currency=currencyOf(t),date=dateOf(t),key=account+'|'+currency,old=latestBalances.get(key);if(!old||date>=old.date)latestBalances.set(key,{account,currency,date,balance});}
  const cashRows=[...latestBalances.values()];
- const balanceByCurrency=currencies.map(currency=>({currency,amount:cashRows.filter(x=>x.currency===currency).reduce((s,x)=>s+x.balance,0)}));
+ const balanceByCurrency=[...new Set(cashRows.map(x=>x.currency))].map(currency=>({currency,amount:cashRows.filter(x=>x.currency===currency).reduce((s,x)=>s+x.balance,0)}));
  const balanceKnown=cashRows.length>0;
  const balanceSections=[
   {title:'АКТИВЫ',groups:[{title:'Оборотные активы',items:balanceByCurrency.map(x=>({name:'Денежные средства и эквиваленты',currency:x.currency,amount:x.amount,code:'1000',known:true}))},{title:'Внеоборотные активы',items:[{name:'Основные средства и НМА',amount:null,known:false},{name:'Прочие внеоборотные активы',amount:null,known:false}]}]},
@@ -73,5 +73,5 @@ export function buildPeriodReports(transactions=[],period={}) {
  const undatedRows=bank.filter(t=>!dateOf(t));
  const undatedCurrencies=[...new Set(undatedRows.map(currencyOf))].sort(); const undatedTotals=undatedCurrencies.map(currency=>{const rows=undatedRows.filter(t=>currencyOf(t)===currency);return {currency,count:rows.length,net:rows.reduce((sum,t)=>sum+amountOf(t),0)};});
  const unclassified=periodRows.filter(t=>laneOf(t).confidence==='fallback');
- return {from,to,periodCount:periodRows.length,currencies,pnlRows,pnlTotals,cashFlowRows,cashFlowTotals,cashRows,balanceKnown,balanceAvailable:balanceKnown,balanceSections,balanceByCurrency,balanceAsOf:to||dates.at(-1)||'',fallbackCount,unclassifiedCount:unclassified.length,pnlIncludedCount,noDateCount:undatedRows.length,undatedRows,undatedTotals,accountChart:MANAGEMENT_CHART};
+ return {from,to,periodCount:periodRows.length,currencies,pnlRows,pnlTotals,cashFlowRows,cashFlowTotals,cashRows,balanceKnown,balanceAvailable:balanceKnown,balanceSections,balanceByCurrency,balanceAsOf:to||dates.at(-1)||'',fallbackCount,unclassifiedCount:unclassified.length,pnlIncludedCount,excludedNonOperatingCount:periodRows.filter(t=>isTransfer(t)||isFinancing(t)||isInvesting(t)).length,noDateCount:undatedRows.length,undatedRows,undatedTotals,accountChart:MANAGEMENT_CHART};
 }
