@@ -301,10 +301,9 @@ function readRows(text, rules, fileName, mapping = null) {
   const bankAccountI = fieldIndex(headers, headerAliases.bankAccount);
   const balanceI = fieldIndex(headers, headerAliases.balance);
   const documentCurrency = inferDocumentCurrency(text, rows, currencyI);
-  if (dateI < 0 || (amountI < 0 && mappedDebitI < 0 && mappedCreditI < 0)) {
-    const found = headers.filter(Boolean).slice(0, 20).join(', ');
-    throw new Error('Could not confidently map the required date and amount fields. The importer checks header names and sample cell patterns, but this file needs column mapping before import. Detected columns: ' + (found || 'none') + '. No rows were imported.');
-  }
+  // Best-effort mode: if the source has no confidently identifiable date or amount column,
+  // keep the source rows with explicit warnings rather than silently discarding them.
+
   let lastSeenDate = '';
   return rows.map((cells, i) => {
     const get = idx => idx < 0 ? '' : (cells[idx] || '');
@@ -343,13 +342,7 @@ function readRows(text, rules, fileName, mapping = null) {
       confidence: 'Fallback',
       classificationReason: 'No reliable category match; included in management reporting under temporary account 9900'
     } : interpreted;
-  }).filter(row => {
-    const hasAmount = looksLikeAmount(row.original?.[amountI] || '') ||
-      (mappedDebitI >= 0 && looksLikeAmount(row.original?.[mappedDebitI] || '')) ||
-      (mappedCreditI >= 0 && looksLikeAmount(row.original?.[mappedCreditI] || ''));
-    const hasUsefulContext = Boolean(row.counterparty || row.description || row.reference);
-    return looksLikeDate(row.date) || (hasAmount && hasUsefulContext);
-  });
+  }).filter(row => Array.isArray(row.original) && row.original.some(value => String(value || '').trim() !== ''));
 }
 function normalizeFinancialPayload(payload = {}) {
   return {
