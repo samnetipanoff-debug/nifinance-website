@@ -21,7 +21,7 @@ const isInvesting=t=>laneOf(t).type==='investing';
 
 export function buildPeriodReports(transactions=[],period={}) {
  const all=Array.isArray(transactions)?transactions:[];
- const dates=all.map(dateOf).filter(Boolean).sort();
+ const dates=all.filter(isCash).map(dateOf).filter(Boolean).sort();
  const from=normalizeReportDate(period.from)||dates[0]||'', to=normalizeReportDate(period.to)||dates.at(-1)||'';
  const bank=all.filter(isCash), periodRows=bank.filter(t=>inRange(dateOf(t),from,to));
  const beforeEnd=bank.filter(t=>dateOf(t)&&(!to||dateOf(t)<=to));
@@ -73,5 +73,5 @@ export function buildPeriodReports(transactions=[],period={}) {
  const undatedRows=bank.filter(t=>!dateOf(t));
  const undatedCurrencies=[...new Set(undatedRows.map(currencyOf))].sort(); const undatedTotals=undatedCurrencies.map(currency=>{const rows=undatedRows.filter(t=>currencyOf(t)===currency);return {currency,count:rows.length,net:rows.reduce((sum,t)=>sum+amountOf(t),0)};});
  const unclassified=periodRows.filter(t=>laneOf(t).confidence==='fallback');
- return {from,to,periodCount:periodRows.length,currencies,pnlRows,pnlTotals,cashFlowRows,cashFlowTotals,cashRows,balanceKnown,balanceAvailable:balanceKnown,balanceSections,balanceByCurrency,balanceAsOf:to||dates.at(-1)||'',fallbackCount,unclassifiedCount:unclassified.length,pnlIncludedCount,excludedNonOperatingCount:periodRows.filter(t=>isTransfer(t)||isFinancing(t)||isInvesting(t)).length,noDateCount:undatedRows.length,undatedRows,undatedTotals,accountChart:MANAGEMENT_CHART};
+ return {from,to,periodCount:periodRows.length,currencies,pnlRows,pnlTotals,cashFlowRows,cashFlowTotals,cashRows,balanceKnown,balanceAvailable:balanceKnown,balanceSections,balanceByCurrency,balanceAsOf:cashRows.map(x=>x.date).sort().at(-1)||to||dates.at(-1)||'',fallbackCount,unclassifiedCount:unclassified.length,pnlIncludedCount,excludedNonOperatingCount:periodRows.filter(t=>isTransfer(t)||isFinancing(t)||isInvesting(t)).length,noDateCount:undatedRows.length,undatedRows,undatedTotals,accountChart:MANAGEMENT_CHART};
 }
