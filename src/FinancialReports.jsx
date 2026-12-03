@@ -1,65 +1,30 @@
-import React, { useMemo, useState } from 'react';
-import { buildPeriodReports } from './financial-reports.js';
-
-const money = (value, currency = '') => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(value) || 0) + (currency ? ' ' + currency : '');
-
-export default function FinancialReports({ transactions = [] }) {
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const report = useMemo(() => buildPeriodReports(transactions, { from, to }), [transactions, from, to]);
-  const totals = report.cashFlowTotals.map(row => row.currency + ': ' + money(row.net, row.currency)).join(' · ');
-  return <section className="reports-page">
-    <div className="reports-hero">
-      <div><small>UNIVERSE / FINANCIAL REPORTING</small><h2>Финансовая отчётность</h2><p>Три отчёта на основе банковской выписки. Валюты считаются раздельно; выбранный период применяется одновременно к P&amp;L, Cash Flow и балансу.</p></div>
-      <div className="reports-status"><i/> BANK DATA · PRELIMINARY</div>
-    </div>
-    <div className="report-period-control">
-      <div><small>REPORTING PERIOD</small><strong>{report.from || 'Дата начала не определена'} — {report.to || 'Дата окончания не определена'}</strong></div>
-      <label>С <input type="date" value={from || report.from} onChange={event => setFrom(event.target.value)} /></label>
-      <label>По <input type="date" value={to || report.to} onChange={event => setTo(event.target.value)} /></label>
-      <button onClick={() => { setFrom(''); setTo(''); }}>Весь период</button>
-      <span>{report.periodCount.toLocaleString('ru-RU')} операций</span>
-    </div>
-    <div className="reports-kpis">
-      <article><small>CASH FLOW / RECORDS</small><strong>{report.periodCount.toLocaleString('ru-RU')}</strong><span>банковских движений в периоде</span></article>
-      <article><small>P&amp;L / INCLUDED</small><strong>{report.pnlIncludedCount.toLocaleString('ru-RU')}</strong><span>операционных операций с категорией</span></article>
-      <article><small>BALANCE / ACCOUNTS</small><strong>{report.balanceRows.length.toLocaleString('ru-RU')}</strong><span>счетов с остатком из выписки</span></article>
-      <article className={report.unclassifiedCount ? 'attention' : ''}><small>NEEDS CLASSIFICATION</small><strong>{report.unclassifiedCount.toLocaleString('ru-RU')}</strong><span>операций без пригодной статьи</span></article>
-    </div>
-    <section className="report-section report-pnl">
-      <div className="report-section-head"><div><small>01 / P&amp;L · CASH BASIS</small><h3>P&amp;L — доходы и расходы</h3><p>Управленческая оценка по банковским поступлениям и выплатам. Внутренние переводы, займы и капитал исключены; это не метод начисления.</p></div><b>{report.pnlIncludedCount} INCLUDED</b></div>
-      {!report.pnlRows.length ? <div className="report-empty"><strong>Нет классифицированных операционных движений за выбранный период</strong><span>Проверьте статьи операций в разделе «Проверка». Неопределённые движения не записываются в прибыль автоматически.</span></div> : <>
-        <div className="pnl-summary">{report.pnlTotals.map(row => <div key={row.currency}><small>{row.currency} · CASH P&amp;L</small><strong className={row.result >= 0 ? 'positive' : 'negative'}>{money(row.result, row.currency)}</strong><span>Доходы {money(row.income, row.currency)} · Расходы {money(row.expenses, row.currency)}</span></div>)}</div>
-        <div className="pnl-list">{report.pnlRows.map(row => <article key={row.currency + '|' + row.category}><div><span>{row.currency}</span><strong>{row.category}</strong><small>{row.count} операций</small></div><div><b className="positive">{money(row.income, row.currency)}</b><b className="negative">{money(row.expenses, row.currency)}</b><strong>{money(row.net, row.currency)}</strong></div></article>)}</div>
-      </>}
-      <p className="report-note">Это P&amp;L по кассовым движениям, а не по дате признания дохода или расхода. Для accrual P&amp;L потребуются счета/акты, дебиторская и кредиторская задолженность, cut-off, амортизация и резервы. Исключено из P&amp;L: {report.pnlExcludedCount} операций без пригодной статьи или с финансовой природой движения.</p>
-    </section>
-    <section className="report-section report-cash">
-      <div className="report-section-head"><div><small>02 / CASH FLOW</small><h3>Движение денежных средств</h3><p>Поступления, выплаты и чистое движение по месяцам, валютам и направлениям.</p></div><b>{report.periodCount} RECORDS</b></div>
-      {!report.cashFlowRows.length ? <div className="report-empty"><strong>Нет банковских движений за выбранный период</strong><span>Измените период или проверьте загруженные операции.</span></div> : <div className="cash-grid">{report.cashFlowRows.map(row => <article className="cash-card" key={row.currency + '|' + row.month}>
-        <header><b>{row.month}</b><span>{row.currency}</span></header>
-        <div className="cash-main"><small>NET CASH MOVEMENT</small><strong className={row.net >= 0 ? 'positive' : 'negative'}>{money(row.net, row.currency)}</strong></div>
-        <div className="cash-lines"><div><span>Поступления</span><b className="positive">{money(row.inflows, row.currency)}</b></div><div><span>Выплаты</span><b className="negative">{money(row.outflows, row.currency)}</b></div></div>
-        <div className="cash-breakdown"><span>Операционная деятельность <b>{money(row.operating, row.currency)}</b></span><span>Финансирование <b>{money(row.financing, row.currency)}</b></span><span>Капитал / инвестиции <b>{money(row.investing, row.currency)}</b></span><span>Внутренние переводы <b>{money(row.transfers, row.currency)}</b></span></div>
-        <footer>{row.count} операций · {row.currency}</footer>
-      </article>)}</div>}
-      <p className="report-note">Чистое движение за выбранный период: {totals || 'нет данных'}. Движение денег не равно прибыли.</p>
-    </section>
-    <section className="report-section report-balance">
-      <div className="report-section-head"><div><small>03 / BALANCE SHEET · CASH ASSETS</small><h3>Баланс денежных средств</h3><p>Остатки на банковских счетах на конец выбранного периода — если остаток присутствует в исходной выписке.</p></div><b>AS OF {report.balanceAsOf || '—'}</b></div>
-      {!report.balanceAvailable ? <div className="report-empty"><strong>В исходных операциях пока не найден столбец с остатком по счёту</strong><span>Cash Flow и P&amp;L рассчитываются по движениям. Для фактического баланса нужен входящий/исходящий остаток или running balance из банковской выписки. Чистое движение не подменяет остаток.</span></div> : <>
-        <div className="pnl-summary">{report.balanceByCurrency.map(row => <div key={row.currency}><small>CASH ASSETS · {row.currency}</small><strong>{money(row.amount, row.currency)}</strong><span>денежные средства по счетам в источнике</span></div>)}</div>
-        <div className="core-table-wrap"><table className="core-table"><thead><tr><th>БАНКОВСКИЙ СЧЁТ</th><th>ВАЛЮТА</th><th>ДАТА ОСТАТКА</th><th>ОСТАТОК</th></tr></thead><tbody>{report.balanceRows.map(row => <tr key={row.account + '|' + row.currency}><td><b>{row.account}</b></td><td>{row.currency}</td><td>{row.date}</td><td><b>{money(row.balance, row.currency)}</b></td></tr>)}</tbody></table></div>
-      </>}
-      <p className="report-note">Это доступная часть баланса — денежные средства. Полный бухгалтерский баланс также требует подтверждённых дебиторской задолженности, запасов, основных средств, обязательств, кредитов, капитала и сверки начальных остатков. Эти статьи не выдумываются из банковских движений.</p>
-    </section>
-    <section className="report-bottom">
-      <article className="report-section"><div className="report-section-head"><div><small>REPORTING CONTROL</small><h3>Контроль состава</h3></div></div>
-        <div className="gate-list">{[['Банковские операции в периоде', report.periodCount], ['Включено в cash P&amp;L', report.pnlIncludedCount], ['Без пригодной статьи', report.unclassifiedCount], ['Исключено как переводы / финансирование / капитал', report.excludedNonOperatingCount], ['Счетов с фактическим остатком', report.balanceRows.length]].map(([label, value]) => <div key={label}><span>{label}</span><b>{value.toLocaleString('ru-RU')}</b></div>)}</div>
-      </article>
-      <article className="report-section"><div className="report-section-head"><div><small>REPORTING POLICY</small><h3>Методология и ограничения</h3></div></div>
-        <div className="principles"><span>✓ P&amp;L — предварительная оценка по кассовым движениям</span><span>✓ Cash Flow — фактические движения из выписки</span><span>✓ Валюты не смешиваются и не конвертируются</span><span>✓ Внутренние переводы исключены из P&amp;L</span><span>✕ Полный баланс без остатков и других активов/обязательств</span><span>✕ Accrual P&amp;L без документов начисления</span></div>
-      </article>
-    </section>
-  </section>;
+import React,{useMemo,useState} from 'react';
+import {buildPeriodReports} from './financial-reports.js';
+import './management-reporting.css';
+const money=(n,c='')=>n===null||n===undefined?'—':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(Number(n)||0)+(c?' '+c:'');
+export default function FinancialReports({transactions=[]}){
+ const [from,setFrom]=useState(''),[to,setTo]=useState(''),[view,setView]=useState('pnl');
+ const r=useMemo(()=>buildPeriodReports(transactions,{from,to}),[transactions,from,to]);
+ const chosen=(from||r.from)+' — '+(to||r.to);
+ return <section className="mgmt-report">
+  <header className="mgmt-hero"><div><small>NIFINANCE / MANAGEMENT ACCOUNTS</small><h2>Управленческая отчётность</h2><p>Единая модель управленческих счетов · период применяется ко всем формам · суммы не смешиваются между валютами.</p></div><span>PRELIMINARY · BANK DATA</span></header>
+  <div className="mgmt-period"><div><small>ОТЧЁТНЫЙ ПЕРИОД</small><b>{chosen}</b></div><label>С <input type="date" value={from||r.from} onChange={e=>setFrom(e.target.value)}/></label><label>По <input type="date" value={to||r.to} onChange={e=>setTo(e.target.value)}/></label><button onClick={()=>{setFrom('');setTo('')}}>Весь период</button><small>{r.periodCount.toLocaleString('ru-RU')} банковских операций</small></div>
+  <nav className="mgmt-tabs">{[['pnl','P&L'],['cash','Cash Flow'],['balance','Баланс'],['coa','План счетов']].map(([id,label])=><button key={id} className={view===id?'active':''} onClick={()=>setView(id)}>{label}</button>)}</nav>
+  {view==='pnl'&&<section className="mgmt-statement"><div className="mgmt-statement-head"><div><small>01 / PROFIT & LOSS</small><h3>Отчёт о прибылях и убытках</h3><p>Промежуточный cash-basis P&L по банковским операциям. EBITDA и прибыль до налога здесь являются денежным приближением, а не accrual-показателями.</p></div><b>{r.pnlIncludedCount} ВКЛЮЧЕНО</b></div>
+   {r.currencies.map(c=><div className="mgmt-currency" key={c}><h4>{c}</h4><table><tbody>{[['Выручка и прочие поступления',r.pnlTotals.find(x=>x.currency===c)?.income],['Себестоимость продаж',r.pnlTotals.find(x=>x.currency===c)?.costOfSales],['Валовая прибыль',r.pnlTotals.find(x=>x.currency===c)?.grossProfit],['Операционные расходы',r.pnlTotals.find(x=>x.currency===c)?.operatingExpenses],['EBITDA · денежное приближение',r.pnlTotals.find(x=>x.currency===c)?.ebitda],['Амортизация',0],['EBIT · денежное приближение',r.pnlTotals.find(x=>x.currency===c)?.ebit],['Финансовые расходы',r.pnlTotals.find(x=>x.currency===c)?.financeCosts],['Налог на прибыль',r.pnlTotals.find(x=>x.currency===c)?.tax],['ЧИСТЫЙ РЕЗУЛЬТАТ · CASH BASIS',r.pnlTotals.find(x=>x.currency===c)?.netIncome]].map(([n,v],i)=><tr key={n} className={i===2||i===4||i===6||i===9?'total':''}><td>{n}</td><td>{money(v,c)}</td></tr>)}</tbody></table>
+    <div className="mgmt-detail"><h5>Детализация по управленческим счетам</h5>{r.pnlRows.filter(x=>x.currency===c).map(x=><div key={x.code}><span><b>{x.code}</b> {x.name}{x.provisional?<em> · временная классификация</em>:null}</span><strong>{money(x.income-x.expenses,c)}</strong></div>)}</div></div>)}
+   {!r.pnlRows.length&&<p className="mgmt-empty">Нет операций за выбранный период.</p>}
+   {r.zeroAmountCount>0&&<div className="mgmt-note">Сумма не распознана: {r.zeroAmountCount} операций. Строки сохранены, но не меняют денежные итоги до восстановления суммы.</div>}{r.noDateCount>0&&<div className="mgmt-note">Не включено в период из-за отсутствия даты: {r.noDateCount} операций. Они сохранены в исходных данных и требуют восстановления даты. {r.undatedTotals.map(x=>x.currency+': '+money(x.net,x.currency)+' ('+x.count+' операций)').join(' · ')}</div>}<p className="mgmt-note">Неизвестные по назначению операции не теряются: они включаются как временные поступления или выплаты на счёте 9900. Переводы между своими счетами, тело займов и операции с капиталом не считаются доходами/расходами. Найдено временно классифицированных операций: {r.fallbackCount}.</p>
+  </section>}
+  {view==='cash'&&<section className="mgmt-statement"><div className="mgmt-statement-head"><div><small>02 / CASH FLOW · DIRECT METHOD</small><h3>Отчёт о движении денежных средств</h3><p>Прямой метод: валовые поступления и выплаты по операционной, инвестиционной и финансовой деятельности.</p></div><b>{r.periodCount} ОПЕРАЦИЙ</b></div>
+   {r.currencies.map(c=><div className="mgmt-currency" key={c}><h4>{c}</h4><table><tbody>{[['Операционная деятельность',r.cashFlowTotals.find(x=>x.currency===c)?.operating],['Инвестиционная деятельность',r.cashFlowTotals.find(x=>x.currency===c)?.investing],['Финансовая деятельность',r.cashFlowTotals.find(x=>x.currency===c)?.financing],['Внутренние перемещения (исключаются из CF)',r.cashFlowTotals.find(x=>x.currency===c)?.transfers],['Чистое изменение денежных средств',r.cashFlowTotals.find(x=>x.currency===c)?.net]].map(([n,v],i)=><tr key={n} className={i===4?'total':''}><td>{n}</td><td>{money(v,c)}</td></tr>)}</tbody></table>
+    <div className="mgmt-detail"><h5>Расшифровка денежных потоков</h5>{r.cashFlowDetails.filter(x=>x.currency===c).map(x=><div key={x.activity+'|'+x.code}><span>{({operating:'Операционная',investing:'Инвестиционная',financing:'Финансовая',transfers:'Внутренние переводы'})[x.activity]} · <b>{x.code}</b> {x.name} · {x.count} оп.<br/><small>Поступления {money(x.inflows,c)} / выплаты {money(x.outflows,c)}</small>{x.provisional?<em> · временная классификация</em>:null}</span><strong>{money(x.net,c)}</strong></div>)}</div></div>)}
+   <p className="mgmt-note">Внутренние переводы показываются отдельно для контроля, но не увеличивают и не уменьшают консолидированный денежный поток. Неизвестные назначения включаются в операционный поток как provisional.</p>
+  </section>}
+  {view==='balance'&&<section className="mgmt-statement"><div className="mgmt-statement-head"><div><small>03 / STATEMENT OF FINANCIAL POSITION</small><h3>Бухгалтерский баланс</h3><p>Классическая форма: Активы = Капитал + Обязательства. Неизвестные остатки отмечены, а не заменены нулями.</p></div><b>НА {r.balanceAsOf||'—'}</b></div>
+   {r.currencies.map(c=><div className="mgmt-currency" key={c}><h4>{c}</h4><div className="mgmt-balance-grid"><div><h5>АКТИВЫ</h5><h6>Оборотные активы</h6><div><span>Денежные средства</span><b>{r.balanceKnown?money(r.cashRows.filter(x=>x.currency===c).reduce((s,x)=>s+x.balance,0),c):'—'}</b></div><div><span>Дебиторская задолженность</span><b>—</b></div><div><span>Запасы и предоплаты</span><b>—</b></div><h6>Внеоборотные активы</h6><div><span>Основные средства и НМА</span><b>—</b></div><div className="total"><span>ИТОГО АКТИВЫ (известная часть)</span><b>{r.balanceKnown?money(r.cashRows.filter(x=>x.currency===c).reduce((s,x)=>s+x.balance,0),c):'—'}</b></div></div><div><h5>КАПИТАЛ И ОБЯЗАТЕЛЬСТВА</h5><h6>Капитал</h6><div><span>Вложенный капитал</span><b>—</b></div><div><span>Нераспределённая прибыль</span><b>—</b></div><h6>Долгосрочные обязательства</h6><div><span>Кредиты и займы</span><b>—</b></div><h6>Краткосрочные обязательства</h6><div><span>Кредиторская задолженность</span><b>—</b></div><div><span>Налоги и расчёты с персоналом</span><b>—</b></div><div className="total"><span>ИТОГО КАПИТАЛ И ОБЯЗАТЕЛЬСТВА</span><b>Не рассчитано</b></div></div></div></div>)}
+   <p className="mgmt-note">Баланс показан в формате «Активы / Капитал и обязательства». Банковская выписка подтверждает только остатки денежных средств, если они есть в файле. Дебиторка, запасы, основные средства, кредиторка, долги и капитал требуют источников/остатков. Поэтому равенство баланса не объявляется выполненным без подтверждённых данных. Движение денег не подставляется вместо остатков.</p>
+  </section>}
+  {view==='coa'&&<section className="mgmt-statement"><div className="mgmt-statement-head"><div><small>04 / MANAGEMENT CHART OF ACCOUNTS</small><h3>План счетов управленческого учёта</h3><p>Единый справочник кодов для классификации операций и формирования отчётов.</p></div><b>{r.accountChart.length} СЧЕТОВ</b></div><table className="mgmt-coa"><thead><tr><th>Код</th><th>Счёт</th><th>Раздел</th><th>Тип</th></tr></thead><tbody>{r.accountChart.map(x=><tr key={x.code}><td>{x.code}</td><td>{x.name}</td><td>{x.group}</td><td>{x.report==='balance'?'Баланс':'P&L'}</td></tr>)}</tbody></table></section>}
+ </section>;
 }

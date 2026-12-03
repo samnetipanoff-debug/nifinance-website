@@ -262,6 +262,23 @@ export default async function handler(req, res) {
       return send(res, 200, { payload: currentPayload });
     }
 
+    if (req.method === 'POST' && req.body?.action === 'clear-data') {
+      // Clear imported workspace data only. Keep the workspace identity/token and an audit record.
+      // Foreign-key cascades remove transaction matches together with their transactions.
+      await sql`DELETE FROM public.dc_transactions WHERE workspace_id = ${workspaceId}::uuid`;
+      await sql`DELETE FROM public.dc_counterparties WHERE workspace_id = ${workspaceId}::uuid`;
+      await sql`DELETE FROM public.dc_categories WHERE workspace_id = ${workspaceId}::uuid`;
+      await sql`DELETE FROM public.dc_classification_rules WHERE workspace_id = ${workspaceId}::uuid`;
+      await sql`DELETE FROM public.dc_imports WHERE workspace_id = ${workspaceId}::uuid`;
+      await sql`UPDATE public.dc_workspaces
+        SET payload = '{"transactions":[],"rules":[],"imports":[]}'::jsonb, updated_at = NOW()
+        WHERE workspace_id = ${workspaceId}::uuid`;
+      await sql`INSERT INTO public.dc_audit_log (workspace_id, entity_type, entity_key, action, details)
+        VALUES (${workspaceId}::uuid, 'workspace', ${workspaceId}, 'clear_imported_data',
+          ${JSON.stringify({ source: 'data-center-ui', clearedAt: new Date().toISOString() })}::jsonb)`;
+      return send(res, 200, { ok: true, cleared: true, payload: { transactions: [], rules: [], imports: [] } });
+    }
+
     if (!['save', 'save-batch', 'confirm-one', 'confirm-all'].includes(req.body?.action)) return send(res, 400, { error: 'Unsupported action' });
     const payload = req.body.payload;
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
