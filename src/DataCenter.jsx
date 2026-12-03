@@ -305,23 +305,51 @@ function readRows(text, rules, fileName, mapping = null) {
     const found = headers.filter(Boolean).slice(0, 20).join(', ');
     throw new Error('Could not confidently map the required date and amount fields. The importer checks header names and sample cell patterns, but this file needs column mapping before import. Detected columns: ' + (found || 'none') + '. No rows were imported.');
   }
+  let lastSeenDate = '';
   return rows.map((cells, i) => {
     const get = idx => idx < 0 ? '' : (cells[idx] || '');
     const debit = mappedDebitI >= 0 ? Math.abs(parseAmount(get(mappedDebitI))) : 0;
     const credit = mappedCreditI >= 0 ? Math.abs(parseAmount(get(mappedCreditI))) : 0;
-    let amount = amountI >= 0 ? parseAmount(get(amountI)) : credit - debit;
-    const description = get(descI) || (nameI >= 0 ? get(nameI) : '');
-    const counterparty = get(nameI) || description || 'Unknown counterparty';
+    const rawAmount = amountI >= 0 ? parseAmount(get(amountI)) : 0;
+    let amount = amountI >= 0 && (rawAmount !== 0 || (!debit && !credit)) ? rawAmount : credit - debit;
+    const rawDate = get(dateI).trim();
+    if (looksLikeDate(rawDate)) lastSeenDate = rawDate;
+    const date = rawDate || lastSeenDate;
+    const description = get(descI) || get(operationTypeI) || cells.filter(Boolean).join(' · ');
+    const counterparty = get(nameI) || description || 'Неизвестный контрагент';
     const direction = amount > 0 ? 'income' : amount < 0 ? 'expense' : credit > 0 ? 'income' : 'expense';
-    if (amountI < 0) amount = credit > 0 ? credit : -debit;
-    const currencyText = currencyI >= 0 ? get(currencyI) : cells.join(' ');
+    const currencyCell = get(currencyI).toUpperCase().trim();
+    const currencyMatch = currencyCell.match(/\b(RUB|RUR|RSD|EUR|USD|GBP|CHF|CNY|CAD|AUD|TRY|PLN|HUF|BAM|MKD|ALL|RON|CZK|SEK|NOK|DKK)\b/);
     const base = {
-      id: 'imp-' + Date.now() + '-' + i, date: get(dateI), amount,
-      currency: (() => { const cell = get(currencyI).toUpperCase().trim(); const match = cell.match(/\b(RUB|RUR|RSD|EUR|USD|GBP|CHF|CNY|CAD|AUD|TRY|PLN|HUF|BAM|MKD|ALL|RON|CZK|SEK|NOK|DKK)\b/); return match ? (match[1] === 'RUR' ? 'RUB' : match[1]) : documentCurrency.currency; })(), currencyEvidence: documentCurrency.reason, currencyConfidence: documentCurrency.confidence,
-      counterparty, description, reference: get(refI), operationType: get(operationTypeI), organization: get(organizationI), bankAccount: get(bankAccountI), accountBalance: balanceI >= 0 && String(get(balanceI)).trim() ? parseAmount(get(balanceI)) : null, balanceSourceColumn: balanceI >= 0 ? headers[balanceI] : '', source: fileName, status: 'review', category: '', role: '', direction, original: cells
+      id: 'imp-' + Date.now() + '-' + i, date, amount,
+      currency: currencyMatch ? (currencyMatch[1] === 'RUR' ? 'RUB' : currencyMatch[1]) : documentCurrency.currency,
+      currencyEvidence: documentCurrency.reason, currencyConfidence: documentCurrency.confidence,
+      counterparty, description, reference: get(refI), operationType: get(operationTypeI), organization: get(organizationI),
+      bankAccount: get(bankAccountI), accountBalance: balanceI >= 0 && String(get(balanceI)).trim() ? parseAmount(get(balanceI)) : null,
+      balanceSourceColumn: balanceI >= 0 ? headers[balanceI] : '', source: fileName, status: 'review', category: '',
+      role: 'unknown', direction, original: cells, sourceRowNumber: headerRowIndex + i + 2,
+      importWarnings: [...(!date ? ['date_not_detected'] : []), (!amount ? ['amount_not_detected'] : []), (!currencyMatch && !documentCurrency.currency ? ['currency_not_confirmed'] : [])]
     };
-    return classify(base, rules);
-  }).filter(r => looksLikeDate(r.date) && (amountI >= 0 ? looksLikeAmount(r.original[amountI] || '') : ((mappedDebitI >= 0 && looksLikeAmount(r.original[mappedDebitI] || '')) || (mappedCreditI >= 0 && looksLikeAmount(r.original[mappedCreditI] || '')))));
+    const interpreted = classify(base, rules);
+    const category = String(interpreted.category || '').trim();
+    const unresolved = !category || /^(needs review|unclassified|не определено|требует проверки)$/i.test(category);
+    // Never discard a parseable bank movement just because semantic classification failed.
+    // Put it into an explicit provisional management account so it remains visible in statements.
+    return unresolved ? {
+      ...interpreted,
+      category: amount >= 0 ? 'Unclassified income (provisional)' : 'Unclassified expense (provisional)',
+      managementAccountCode: '9900',
+      status: 'provisional',
+      confidence: 'Fallback',
+      classificationReason: 'No reliable category match; included in management reporting under temporary account 9900'
+    } : interpreted;
+  }).filter(row => {
+    const hasAmount = looksLikeAmount(row.original?.[amountI] || '') ||
+      (mappedDebitI >= 0 && looksLikeAmount(row.original?.[mappedDebitI] || '')) ||
+      (mappedCreditI >= 0 && looksLikeAmount(row.original?.[mappedCreditI] || ''));
+    const hasUsefulContext = Boolean(row.counterparty || row.description || row.reference);
+    return looksLikeDate(row.date) || (hasAmount && hasUsefulContext);
+  });
 }
 function normalizeFinancialPayload(payload = {}) {
   return {
