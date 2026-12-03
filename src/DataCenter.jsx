@@ -202,6 +202,42 @@ function classify(row, rules) {
   const certain = Boolean(rule) || category !== 'Needs review' && (role === 'tax_authority' || role === 'bank' || role === 'own_account' || /tax|bank fee|internal transfer|refund/i.test(category));
   return { ...row, category, role, confidence: rule ? 'Rule' : certain ? 'High' : category === 'Needs review' ? 'Low' : 'Suggested', status: rule || certain ? 'classified' : 'review' };
 }
+
+const CURRENCY_OPTIONS = ['RUB','RSD','EUR','USD','GBP','CHF','CNY','CAD','AUD','TRY','PLN','HUF','BAM','MKD','ALL','RON','CZK','SEK','NOK','DKK'];
+function inferDocumentCurrency(rawText, rows, currencyIndex) {
+  const text = String(rawText || '');
+  const normalized = text.toLowerCase();
+  const explicit = new Map();
+  if (currencyIndex >= 0) rows.forEach(row => {
+    const value = String(row[currencyIndex] || '').toUpperCase();
+    const match = value.match(/\b(RUB|RUR|RSD|EUR|USD|GBP|CHF|CNY|CAD|AUD|TRY|PLN|HUF|BAM|MKD|ALL|RON|CZK|SEK|NOK|DKK)\b/);
+    if (match) { const code = match[1] === 'RUR' ? 'RUB' : match[1]; explicit.set(code, (explicit.get(code)||0)+1); }
+  });
+  if (explicit.size === 1) return { currency: [...explicit.keys()][0], reason: 'Currency code in the document column', confidence: 'high' };
+  if (explicit.size > 1) return { currency: '', reason: 'Several currencies are explicitly present', confidence: 'mixed' };
+  const markers = [
+    ['RUB', /(?:\bRUB\b|\bRUR\b|₽|руб(?:\.|л|лей|ля)?)/gi],
+    ['RSD', /(?:\bRSD\b|дин(?:ар|\.|ара|ари)?)/gi],
+    ['EUR', /(?:\bEUR\b|€)/gi],
+    ['USD', /(?:\bUSD\b|US\s*\$|\$)/gi],
+    ['GBP', /(?:\bGBP\b|£)/gi],
+    ['CHF', /\bCHF\b/gi], ['CNY', /\bCNY\b|¥/gi],
+    ['PLN', /\bPLN\b|zł/gi], ['TRY', /\bTRY\b|₺/gi]
+  ];
+  const scores = markers.map(([code, re]) => [code, [...text.matchAll(re)].length]).filter(([,score])=>score>0).sort((a,b)=>b[1]-a[1]);
+  if (scores.length && scores[0][1] >= 2 && (!scores[1] || scores[0][1] >= scores[1][1] * 2)) {
+    return { currency: scores[0][0], reason: 'Currency symbols or codes repeated in the source document', confidence: 'high' };
+  }
+  const hints = [];
+  if (/\bRS[0-9]{2}[A-Z0-9]{15,}/i.test(text) || /narodna banka|platni promet|izvod računa|izvod racuna|promet po računu/i.test(normalized)) hints.push('Serbian bank/account terminology');
+  if (/\bRU[0-9]{2}[A-Z0-9]{15,}/i.test(text) || /инн|кпп|расчетный счет|расчётный счёт|выписка по счету|назначение платежа/i.test(normalized)) hints.push('Russian banking/document terminology');
+  if (/\bDE[0-9]{2}[A-Z0-9]{15,}|\bFR[0-9]{2}[A-Z0-9]{15,}|\bIT[0-9]{2}[A-Z0-9]{15,}/i.test(text)) hints.push('European bank account country');
+  if (/dinars?|dinara|dinari|uplatnica|isplata|priliv|odliv|duguje|potražuje/i.test(normalized)) hints.push('Serbian-language transaction terminology');
+  if (/рубл|поступлен|списан|платежн|контрагент|назначени|дебет|кредит/i.test(normalized)) hints.push('Russian-language transaction terminology');
+  if (/invoice|vat|iban|sepa|swift/i.test(normalized)) hints.push('International accounting/payment terminology');
+  return { currency: '', reason: hints.length ? hints.join('; ') + ' — insufficient to confirm a currency' : 'No reliable currency marker found', confidence: 'uncertain' };
+}
+
 function readRows(text, rules, fileName, mapping = null) {
   const table = parseCSV(String(text).replace(/^\\uFEFF/, ''), mapping?.delimiter || null);
   if (table.length < 2) throw new Error('The file does not contain a header and data rows.');
@@ -255,6 +291,7 @@ function readRows(text, rules, fileName, mapping = null) {
   const operationTypeI = fieldIndex(headers, headerAliases.operationType);
   const organizationI = fieldIndex(headers, headerAliases.organization);
   const bankAccountI = fieldIndex(headers, headerAliases.bankAccount);
+  const documentCurrency = inferDocumentCurrency(text, rows, currencyI);
   if (dateI < 0 || (amountI < 0 && mappedDebitI < 0 && mappedCreditI < 0)) {
     const found = headers.filter(Boolean).slice(0, 20).join(', ');
     throw new Error('Could not confidently map the required date and amount fields. The importer checks header names and sample cell patterns, but this file needs column mapping before import. Detected columns: ' + (found || 'none') + '. No rows were imported.');
@@ -271,17 +308,14 @@ function readRows(text, rules, fileName, mapping = null) {
     const currencyText = currencyI >= 0 ? get(currencyI) : cells.join(' ');
     const base = {
       id: 'imp-' + Date.now() + '-' + i, date: get(dateI), amount,
-      currency: 'RUB',
+      currency: (() => { const cell = get(currencyI).toUpperCase().trim(); const match = cell.match(/\b(RUB|RUR|RSD|EUR|USD|GBP|CHF|CNY|CAD|AUD|TRY|PLN|HUF|BAM|MKD|ALL|RON|CZK|SEK|NOK|DKK)\b/); return match ? (match[1] === 'RUR' ? 'RUB' : match[1]) : documentCurrency.currency; })(), currencyEvidence: documentCurrency.reason, currencyConfidence: documentCurrency.confidence,
       counterparty, description, reference: get(refI), operationType: get(operationTypeI), organization: get(organizationI), bankAccount: get(bankAccountI), source: fileName, status: 'review', category: '', role: '', direction, original: cells
     };
     return classify(base, rules);
   }).filter(r => looksLikeDate(r.date) && (amountI >= 0 ? looksLikeAmount(r.original[amountI] || '') : ((mappedDebitI >= 0 && looksLikeAmount(r.original[mappedDebitI] || '')) || (mappedCreditI >= 0 && looksLikeAmount(r.original[mappedCreditI] || '')))));
 }
 function normalizeFinancialPayload(payload = {}) {
-  return {
-    ...payload,
-    transactions: (Array.isArray(payload.transactions) ? payload.transactions : []).map(t => ({ ...t, currency: 'RUB' }))
-  };
+  return { ...payload, transactions: (Array.isArray(payload.transactions) ? payload.transactions : []).map(t => ({ ...t, currency: t.currency && t.currency !== '—' && t.currency !== '-' ? String(t.currency).toUpperCase() : '' })) };
 }
 function loadSaved() {
   try { return normalizeFinancialPayload(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch { return {}; }
@@ -348,6 +382,7 @@ export default function DataCenter() {
   const [cloudMessage, setCloudMessage] = useState('');
   const [workspaceCredentials, setWorkspaceCredentials] = useState(null);
   const [preview, setPreview] = useState([]);
+  const [importCurrency, setImportCurrency] = useState('');
   const [mappingDraft, setMappingDraft] = useState(null);
   const [fileName, setFileName] = useState('');
   const [excelSheets, setExcelSheets] = useState([]);
@@ -485,7 +520,7 @@ export default function DataCenter() {
 
   const setTransactions = updater => setSaved(s => ({ ...s, transactions: typeof updater === 'function' ? updater(s.transactions || []) : updater }));
   const processImportText = async (text, sourceName) => {
-    setError(''); setPreview([]); setMappingDraft(null);
+    setError(''); setPreview([]); setImportCurrency(''); setMappingDraft(null);
     const detected = detectSourceTypeFromText(text);
     const resolvedSourceType = importSourceType && importSourceType !== 'auto' ? importSourceType : detected.type;
     setImportSourceType(resolvedSourceType);
@@ -569,7 +604,7 @@ export default function DataCenter() {
     const file = event.target.files?.[0]; if (!file) return;
     // Source type is auto-detected from the actual file structure. Manual selection remains an override.
 
-    setError(''); setPreview([]); setMappingDraft(null); setFileName(file.name);
+    setError(''); setPreview([]); setImportCurrency(''); setMappingDraft(null); setFileName(file.name);
     setExcelSheets([]); setSelectedExcelSheet('');
     try {
       const lowerName = file.name.toLowerCase();
@@ -625,7 +660,7 @@ export default function DataCenter() {
   const newPreviewCount = preview.length - duplicateCount;
   const commitImport = () => {
     const importId = 'import-' + Date.now();
-    const accepted = preview.filter(t => !t.isDuplicate).map(t => ({ ...t, fingerprint: fingerprintOf(t), isDuplicate: undefined }));
+    const accepted = preview.filter(t => !t.isDuplicate).map(t => ({ ...t, currency: t.currency || importCurrency, fingerprint: fingerprintOf(t), isDuplicate: undefined }));
     const importRecord = {
       id: importId, sourceName: fileName, sourceType: preview[0]?.sourceType || 'other', accountingBasis: preview[0]?.accountingBasis || 'unknown', importedAt: new Date().toISOString(),
       totalRows: preview.length, importedCount: accepted.length, skippedCount: duplicateCount,
@@ -754,7 +789,7 @@ export default function DataCenter() {
             </select></label>)}</div>
             <div className="dc-actions"><button className="dc-btn secondary" onClick={()=>{setMappingDraft(null);setError('');}}>CANCEL</button><button className="dc-btn primary" onClick={applyColumnMapping}>APPLY MAPPING & PREVIEW</button></div>
           </div>}
-                    {preview.length>0&&<div className="dc-preview"><div><b>IMPORT PREVIEW / {fileName}</b><span>{preview.length} rows detected · {newPreviewCount} new · {duplicateCount} duplicates will be skipped · {preview.filter(t=>t.status==='review'&&!t.isDuplicate).length} need review</span></div><div className="dc-actions"><button className="dc-btn secondary" onClick={()=>setPreview([])}>CANCEL</button><button className="dc-btn primary" onClick={commitImport} disabled={newPreviewCount===0}>IMPORT {newPreviewCount} NEW ROWS</button></div><div className="dc-preview-table"><table><thead><tr><th>Date</th><th>Counterparty</th><th>Amount</th><th>Suggested category</th><th>Confidence</th><th>Import check</th></tr></thead><tbody>{preview.slice(0,8).map(t=><tr key={t.id}><td>{t.date}</td><td>{t.counterparty}</td><td className={t.amount>0?'positive':'negative'}>{t.amount.toLocaleString(undefined,{maximumFractionDigits:2})}</td><td>{t.category}</td><td><span className={'dc-confidence '+t.confidence.toLowerCase()}>{t.confidence}</span></td><td><span className={'dc-confidence '+(t.isDuplicate?'low':'high')}>{t.isDuplicate?'DUPLICATE':'NEW'}</span></td></tr>)}</tbody></table>{preview.length>8&&<small>Showing 8 of {preview.length} rows</small>}</div></div>}
+                    {preview.length>0&&<div className="dc-preview"><div><b>IMPORT PREVIEW / {fileName}</b><span>{preview.length} rows detected · {newPreviewCount} new · {duplicateCount} duplicates will be skipped · {preview.filter(t=>t.status==='review'&&!t.isDuplicate).length} need review</span></div><div className="dc-actions"><button className="dc-btn secondary" onClick={()=>setPreview([])}>CANCEL</button><button className="dc-btn primary" onClick={commitImport} disabled={newPreviewCount===0||preview.some(t=>!t.currency)&&!importCurrency}>IMPORT {newPreviewCount} NEW ROWS</button></div><div className="dc-preview-table"><table><thead><tr><th>Date</th><th>Counterparty</th><th>Amount</th><th>Currency</th><th>Suggested category</th><th>Confidence</th><th>Import check</th></tr></thead><tbody>{preview.slice(0,8).map(t=><tr key={t.id}><td>{t.date}</td><td>{t.counterparty}</td><td className={t.amount>0?'positive':'negative'}>{t.amount.toLocaleString(undefined,{maximumFractionDigits:2})}</td><td>{t.currency || (importCurrency || 'NEEDS CONFIRMATION')}</td><td>{t.category}</td><td><span className={'dc-confidence '+t.confidence.toLowerCase()}>{t.confidence}</span></td><td><span className={'dc-confidence '+(t.isDuplicate?'low':'high')}>{t.isDuplicate?'DUPLICATE':'NEW'}</span></td></tr>)}</tbody></table>{preview.length>8&&<small>Showing 8 of {preview.length} rows</small>}</div>{preview.some(t=>!t.currency)&&<div className="dc-currency-confirm"><div><b>Currency could not be confirmed from the source</b><span>{preview.find(t=>!t.currency)?.currencyEvidence || 'No reliable currency marker found'}. The system will not guess. Confirm the currency to continue.</span></div><label>DOCUMENT CURRENCY<select value={importCurrency} onChange={e=>setImportCurrency(e.target.value)}><option value="">Select currency…</option>{CURRENCY_OPTIONS.map(code=><option key={code} value={code}>{code}</option>)}</select></label></div>}</div>}
           {(saved.imports||[]).length>0&&<div className="dc-import-history"><div className="dc-section-tag">IMPORT HISTORY / LAST 5</div>{(saved.imports||[]).slice(0,5).map(item=><div className="dc-import-row" key={item.id}><div><b>{item.sourceName||'Imported file'}</b><small>{item.importedAt?new Date(item.importedAt).toLocaleString():''}</small></div><span>{item.importedCount} added</span><span>{item.skippedCount} skipped</span></div>)}</div>}
           <div className="dc-table-wrap">{filtered.length===0?<div className="dc-empty"><div>↳</div><h3>{transactions.length?'No operations match this filter':'Your ledger starts with a file.'}</h3><p>Upload a bank statement or Excel workbook to preview detected columns, classify transactions and create counterparty records.</p><button className="dc-btn primary" onClick={()=>inputRef.current?.click()}>IMPORT FIRST FILE</button></div>:<table className="dc-ledger"><thead><tr><th>DATE / SOURCE</th><th>COUNTERPARTY</th><th>TYPE</th><th>AMOUNT</th><th>CATEGORY</th><th>CONFIDENCE</th><th>ACTION</th></tr></thead><tbody>{filtered.slice().reverse().map(t=><tr key={t.id}><td><b>{t.date||'—'}</b><small>{t.source}</small><small>{BASIS_LABELS[t.accountingBasis] || BASIS_LABELS.unknown}</small></td><td><b>{t.counterparty}</b><small>{t.description}</small></td><td><span className={'dc-direction '+(t.amount>0?'income':'expense')}>{t.amount>0?'INCOME':'OUTFLOW'}</span><small>{ROLE_LABELS[t.role]||'Unconfirmed'}</small></td><td className={'dc-amount '+(t.amount>0?'positive':'negative')}>{t.amount>0?'+':''}{t.amount.toLocaleString(undefined,{maximumFractionDigits:2})} <small>{t.currency}</small></td><td><select value={t.category} onChange={e=>updateTransaction(t.id,{category:e.target.value},false)}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select><select value={t.role} onChange={e=>updateTransaction(t.id,{role:e.target.value},false)}>{Object.entries(ROLE_LABELS).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></td><td><span className={'dc-confidence '+String(t.confidence).toLowerCase()}>{t.confidence}</span>{t.status==='review'&&<small className="dc-review-label">Review needed</small>}</td><td><button className="dc-mini-action" title="Confirm this classification" onClick={()=>updateTransaction(t.id,{category:t.category,role:t.role},false)}>CONFIRM</button><button className="dc-mini-action learn" title="Save a direction-specific rule for this counterparty" disabled={t.role==='unknown'||!t.counterparty||!Number(t.amount)} onClick={()=>updateTransaction(t.id,{category:t.category,role:t.role},true)}>SAVE RULE</button></td></tr>)}</tbody></table>}</div>
         </>}
