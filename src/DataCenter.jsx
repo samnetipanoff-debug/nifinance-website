@@ -261,7 +261,8 @@ function readRows(text, rules, fileName, mapping = null) {
     currency: ['currency', 'valuta', 'валюта', 'валута трансакције'],
     operationType: ['operation type', 'transaction type', 'вид операции', 'тип операции', 'операция', 'vrsta transakcije'],
     organization: ['organization', 'организация', 'organizacija'],
-    bankAccount: ['bank account', 'банковский счет', 'банковски рачун', 'racun', 'račun']
+    bankAccount: ['bank account', 'банковский счет', 'банковски рачун', 'racun', 'račun'],
+    balance: ['running balance', 'account balance', 'balance after transaction', 'closing balance', 'saldo', 'stanje', 'остаток после операции', 'остаток по счету', 'остаток по счёту', 'исходящий остаток', 'остаток']
   };
   const headerScore = cells => {
     const normalized = cells.map(v => norm(String(v).replace(/^\\uFEFF/, '')));
@@ -298,6 +299,7 @@ function readRows(text, rules, fileName, mapping = null) {
   const operationTypeI = fieldIndex(headers, headerAliases.operationType);
   const organizationI = fieldIndex(headers, headerAliases.organization);
   const bankAccountI = fieldIndex(headers, headerAliases.bankAccount);
+  const balanceI = fieldIndex(headers, headerAliases.balance);
   const documentCurrency = inferDocumentCurrency(text, rows, currencyI);
   if (dateI < 0 || (amountI < 0 && mappedDebitI < 0 && mappedCreditI < 0)) {
     const found = headers.filter(Boolean).slice(0, 20).join(', ');
@@ -316,7 +318,7 @@ function readRows(text, rules, fileName, mapping = null) {
     const base = {
       id: 'imp-' + Date.now() + '-' + i, date: get(dateI), amount,
       currency: (() => { const cell = get(currencyI).toUpperCase().trim(); const match = cell.match(/\b(RUB|RUR|RSD|EUR|USD|GBP|CHF|CNY|CAD|AUD|TRY|PLN|HUF|BAM|MKD|ALL|RON|CZK|SEK|NOK|DKK)\b/); return match ? (match[1] === 'RUR' ? 'RUB' : match[1]) : documentCurrency.currency; })(), currencyEvidence: documentCurrency.reason, currencyConfidence: documentCurrency.confidence,
-      counterparty, description, reference: get(refI), operationType: get(operationTypeI), organization: get(organizationI), bankAccount: get(bankAccountI), source: fileName, status: 'review', category: '', role: '', direction, original: cells
+      counterparty, description, reference: get(refI), operationType: get(operationTypeI), organization: get(organizationI), bankAccount: get(bankAccountI), accountBalance: balanceI >= 0 && String(get(balanceI)).trim() ? parseAmount(get(balanceI)) : null, balanceSourceColumn: balanceI >= 0 ? headers[balanceI] : '', source: fileName, status: 'review', category: '', role: '', direction, original: cells
     };
     return classify(base, rules);
   }).filter(r => looksLikeDate(r.date) && (amountI >= 0 ? looksLikeAmount(r.original[amountI] || '') : ((mappedDebitI >= 0 && looksLikeAmount(r.original[mappedDebitI] || '')) || (mappedCreditI >= 0 && looksLikeAmount(r.original[mappedCreditI] || '')))));
