@@ -107,7 +107,7 @@ export default function UniverseCore(){
    const response=await fetch('/api/data-center',{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Id':credentials.workspaceId,'X-Workspace-Token':credentials.token},body:JSON.stringify({action:'clear-data'})});
    const raw=await response.text();let result={};try{result=raw?JSON.parse(raw):{}}catch{throw new Error('Сервер вернул некорректный ответ при очистке данных.')}
    if(!response.ok||!result.cleared)throw new Error(result.error||'Не удалось очистить данные Neon.');
-   setPayload({transactions:[],rules:[],imports:[]});setDrafts({});
+   setPayload({transactions:[],rules:[],imports:[]});setDrafts({});try{localStorage.removeItem('nifinance-data-center-v1')}catch{}
    setNotice('Импортированные данные Neon очищены. Рабочее пространство и доступ сохранены.');
   }catch(e){setError(e.message)}finally{setSaving(false)}
  };
