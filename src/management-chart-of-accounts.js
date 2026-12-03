@@ -29,7 +29,7 @@ export const MANAGEMENT_CHART = [
   { code:'9900', name:'Нераспределённые операции — временная статья', type:'mixed', group:'Требует аналитики', report:'pnl' }
 ];
 
-const textOf = t => [t.category,t.description,t.operationType,t.counterparty].filter(Boolean).join(' ').toLowerCase();
+const textOf = t => [t.category,t.description,t.operationType].filter(Boolean).join(' ').toLowerCase();
 export function mapManagementAccount(transaction = {}) {
   const text = textOf(transaction);
   const category = String(transaction.category || '').toLowerCase();
