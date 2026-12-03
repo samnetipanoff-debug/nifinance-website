@@ -11,7 +11,7 @@ const amountOf = (tx) => {
 const basisOf = (tx) => {
   const basis = String(tx?.basis || tx?.accountingBasis || tx?.sourceBasis || tx?.sourceType || tx?.source_type || '').toLowerCase();
   if (['cash', 'cash_basis', 'bank_statement', 'bank statement', 'bank'].includes(basis)) return 'cash';
-  if (['accrual', 'accrual_basis', 'accounting_journal', 'accounting journal', '1c', '1с'].includes(basis)) return 'accrual';
+  if (['accrual', 'accrual_basis', 'accounting_journal', 'accounting journal', 'crm_export', 'crm export', '1c', '1с'].includes(basis)) return 'accrual';
   return 'unknown';
 };
 const categoryOf = (tx) => String(tx?.category || tx?.categoryName || 'Needs review').trim() || 'Needs review';

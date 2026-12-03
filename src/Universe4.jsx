@@ -1,16 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
+import AppNavigation from './AppNavigation.jsx';
 
 const DIRECTIONS = [
  {id:'marketing',name:'Marketing',color:'#ff9f43',metric:'Demand generation',items:['Brand','Traffic','Content','Advertising','SEO','Analytics']},
- {id:'sales',name:'Sales',color:'#4dd4ac',metric:'Commercial conversion',items:['Leads','CRM','Sales funnel','Average check','Repeat sales','Sales team']},
+ {id:'sales',name:'Sales',color:'#4dd4ac',metric:'Commercial conversion',items:['Leads','CRM','Sales funnel','Customers','Revenue','Customer refunds','Average check','Repeat sales','Sales team']},
  {id:'production',name:'Production',color:'#5aa9ff',metric:'Service delivery',items:['Raw materials','Capacity','Quality','Defects','Inventory']},
- {id:'finance',name:'Finance',color:'#f5d547',metric:'Capital & performance',items:['Revenue','Margin','Cash flow','Budget','Debt','Taxes']},
- {id:'people',name:'People',color:'#ff6b8a',metric:'Team & organisation',items:['Hiring','Training','Motivation','Turnover','Managers']},
+ {id:'finance',name:'Finance',color:'#f5d547',metric:'Capital & performance',items:['Margin','Cash flow','Budget','Debt','Taxes','Bank accounts','Internal transfers','Loans','Bank fees','Counterparties','Reporting','Data quality']},
+ {id:'people',name:'People',color:'#ff6b8a',metric:'Team & organisation',items:['Hiring','Training','Motivation','Turnover','Managers','Payroll','Payroll taxes']},
  {id:'product',name:'Product',color:'#b58cff',metric:'Product & customer value',items:['Assortment','Price','Positioning','Service','Reviews']},
- {id:'operations',name:'Operations',color:'#7ee0ff',metric:'Operational flow',items:['Processes','Suppliers','Delivery','Automation','Regulations']},
+ {id:'operations',name:'Operations',color:'#7ee0ff',metric:'Operational flow',items:['Processes','Suppliers','Procurement','Rent & utilities','Delivery','Logistics','Automation','Regulations','Operating expenses']},
  {id:'strategy',name:'Strategy',color:'#d0d0e0',metric:'Direction & investment',items:['Goals','Market','Competitors','Risks','Investments']}
 ];
-const LINKS = [['Traffic','Leads'],['Leads','Sales funnel'],['Sales funnel','Revenue'],['Revenue','Margin'],['Raw materials','Margin'],['Defects','Margin'],['Quality','Reviews'],['Reviews','Brand'],['Brand','Traffic'],['Price','Average check'],['Average check','Revenue'],['Hiring','Capacity'],['Motivation','Sales team'],['Sales team','Sales funnel'],['Suppliers','Raw materials'],['Capacity','Inventory'],['Inventory','Delivery'],['Cash flow','Budget'],['Budget','Advertising'],['Automation','Processes'],['Processes','Quality'],['Training','Quality'],['Turnover','Hiring'],['Repeat sales','Revenue'],['Assortment','Capacity'],['Service','Repeat sales'],['Analytics','Budget'],['Content','SEO'],['SEO','Traffic'],['Advertising','Traffic'],['Positioning','Brand'],['Regulations','Processes'],['Taxes','Cash flow'],['Debt','Cash flow'],['Managers','Motivation'],['Market','Positioning'],['Goals','Budget'],['Investments','Capacity'],['Competitors','Price'],['Risks','Investments'],['CRM','Analytics'],['Revenue','Cash flow']];
+const LINKS = [['Traffic','Leads'],['Leads','Sales funnel'],['Sales funnel','Revenue'],['Revenue','Margin'],['Raw materials','Margin'],['Defects','Margin'],['Quality','Reviews'],['Reviews','Brand'],['Brand','Traffic'],['Price','Average check'],['Average check','Revenue'],['Hiring','Capacity'],['Motivation','Sales team'],['Sales team','Sales funnel'],['Suppliers','Raw materials'],['Capacity','Inventory'],['Inventory','Delivery'],['Cash flow','Budget'],['Budget','Advertising'],['Automation','Processes'],['Processes','Quality'],['Training','Quality'],['Turnover','Hiring'],['Repeat sales','Revenue'],['Assortment','Capacity'],['Service','Repeat sales'],['Analytics','Budget'],['Content','SEO'],['SEO','Traffic'],['Advertising','Traffic'],['Positioning','Brand'],['Regulations','Processes'],['Taxes','Cash flow'],['Debt','Cash flow'],['Managers','Motivation'],['Market','Positioning'],['Goals','Budget'],['Investments','Capacity'],['Competitors','Price'],['Risks','Investments'],['CRM','Analytics'],['Revenue','Cash flow'],['Revenue','Customer refunds'],['Cash flow','Bank accounts'],['Bank accounts','Internal transfers'],['Loans','Cash flow'],['Bank fees','Cash flow'],['Taxes','Payroll taxes'],['Payroll taxes','Payroll'],['Suppliers','Procurement'],['Procurement','Operating expenses'],['Rent & utilities','Operating expenses'],['Counterparties','Revenue'],['Counterparties','Suppliers'],['Data quality','Reporting']];
 const TRIAL_RECORDS = [];
 
 function DataWindow({win,onClose,onFront,onMove,onResize}){
@@ -169,16 +170,32 @@ export default function Universe4(){
     if(graphCancelled)return;
     const apiNodeMap=new Map();
     const directionIndex=item=>{
-     const meta=item.meta||{},text=[item.label,meta.category,meta.counterparty,meta.kind,(meta.roles||[]).join(' ')].join(' ').toLowerCase();
+     const meta=item.meta||{},text=[item.label,meta.category,meta.counterparty,meta.kind,meta.description,(meta.roles||[]).join(' ')].join(' ').toLowerCase();
      if(item.type==='contact'||item.type==='deal')return 1;
-     if(item.type==='counterparty')return /client|customer|lead/.test(text)?1:6;
-     if(item.type==='category')return 3;
      if(item.type==='task'||item.type==='channel')return 6;
      if(item.type==='finding')return 7;
+     if(item.type==='counterparty'){
+      const roles=(meta.roles||[]).map(role=>String(role).toLowerCase()).join(' ');
+      if(/customer|client|клиент|покупател|заказчик/.test(roles+' '+text))return 1;
+      if(/employee|сотрудник|персонал/.test(roles+' '+text))return 4;
+      if(/bank|tax.authority|own.account|банк|налогов.*орган|собствен.*счет/.test(roles+' '+text))return 3;
+      if(/supplier|contractor|поставщик|подрядчик/.test(roles+' '+text))return 6;
+      return 6;
+     }
+     if(item.type==='category'){
+      if(/revenue|customer refund|sales income|выручк|доход от продаж|возврат клиент/.test(text))return 1;
+      if(/payroll|salary|wage|зарплат|оплата труда|персонал/.test(text))return 4;
+      if(/supplier|contractor|rent|utilities|materials|travel|logistics|operating expense|поставщик|подряд|аренд|коммунал|материал|логистик|расходы на/.test(text))return 6;
+      if(/investment|owner contribution|owner withdrawal|capital|инвестици|вклад собственник|изъятие собственник/.test(text))return 7;
+      return 3;
+     }
+     if(/salary|payroll|employee|wage|аванс|зарплат|отпускн|преми|ндфл|страхов.*взнос/.test(text))return 4;
+     if(/tax|налог|ндс|налогов|пошлин|transfer|internal transfer|собствен.*счет|между счет|перевод между|займ|заем|кредит|loan|bank fee|комисси.*банк/.test(text))return 3;
+     if(/refund|возврат|сторно|sales|client|customer|revenue|invoice|выручк|поступлени от покупател/.test(text))return 1;
+     if(/supplier|delivery|inventory|purchase|procurement|contractor|expense|expenses|rent|utilities|materials|закуп|поставщик|аренд|коммунал|логистик|услуг|расход/.test(text))return 6;
      if(/campaign|advert|seo|marketing|content/.test(text))return 0;
-     if(/salary|payroll|employee|hiring/.test(text))return 4;
-     if(/supplier|delivery|inventory|purchase/.test(text))return 6;
-     if(/sales|client|customer|revenue|invoice/.test(text))return 1;
+     if(item.type==='transaction'&&Number(meta.amount)>0)return 1;
+     if(item.type==='transaction'&&Number(meta.amount)<0)return 6;
      return 3;
     };
     (data.nodes||[]).forEach(item=>{
@@ -208,20 +225,35 @@ export default function Universe4(){
   const ro=new ResizeObserver(resize);ro.observe(el);resize();
   function proj(p){const x=p.x-T.x,y=p.y-T.y,z=p.z-T.z,cx=Math.cos(yaw),sx=Math.sin(yaw),x1=x*cx+z*sx,z1=-x*sx+z*cx,cp=Math.cos(pitch),sp=Math.sin(pitch),y2=y*cp-z1*sp,z2=y*sp+z1*cp+D;if(z2<30)return null;const k=F/z2;return{x:W/2+x1*k,y:H/2+y2*k,k,z:z2,f:Math.max(.18,Math.min(1,1-(z2-D+260)/850))}}
   const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return'rgba('+(n>>16)+','+(n>>8&255)+','+(n&255)+','+Math.max(0,Math.min(1,a))+')'};
-  function pill(txt,x,y,c,alpha,big){ctx.font=(big?'11':'10')+'px ui-monospace,Menlo,monospace';const w=ctx.measureText(txt).width+14,h=big?20:17;ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x-w/2,y-h/2,w,h,h/2);else ctx.rect(x-w/2,y-h/2,w,h);ctx.fillStyle='rgba(10,10,16,'+(.8*alpha)+')';ctx.fill();ctx.strokeStyle=rgba(c,.7*alpha);ctx.lineWidth=1;ctx.stroke();ctx.fillStyle=rgba('#ffffff',.92*alpha);ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(txt,x,y+.5)}
+  function pill(txt,x,y,c,alpha,big){const full=String(txt||'');const shown=full.length>27?full.slice(0,24)+'…':full;ctx.font=(big?'11':'10')+'px ui-monospace,Menlo,monospace';const w=ctx.measureText(shown).width+14,h=big?20:17;ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x-w/2,y-h/2,w,h,h/2);else ctx.rect(x-w/2,y-h/2,w,h);ctx.fillStyle='rgba(10,10,16,'+(.8*alpha)+')';ctx.fill();ctx.strokeStyle=rgba(c,.7*alpha);ctx.lineWidth=1;ctx.stroke();ctx.fillStyle=rgba('#ffffff',.92*alpha);ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(shown,x,y+.5)}
   function frame(ts){const dt=Math.min(.05,(ts-t0)/1000||.016);t0=ts;T.x+=(Tt.x-T.x)*.06;T.y+=(Tt.y-T.y)*.06;T.z+=(Tt.z-T.z)*.06;D+=(Dt-D)*.06;if(!drag){idle+=dt;if(idle>2)yaw+=dt*.07}ctx.clearRect(0,0,W,H);
    const P=new Map();nodes.forEach(n=>P.set(n,proj(n)));const rel=n=>!sel||n===sel||sel.out.includes(n)||sel.inn.includes(n);const live=n=>(focus<0||n.dir===focus)&&rel(n);
    edges.forEach(e=>{const a=P.get(e.a),b=P.get(e.b);if(!a||!b)return;const c=DIRECTIONS[e.a.dir].color,f=(a.f+b.f)/2,lit=live(e.a)&&live(e.b);let al=e.t===2?.28:e.t===0?.2:.08;if(sel&&e.t===2&&(e.a===sel||e.b===sel))al=.95;else if(!lit)al*=.25;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle=rgba(e.t===2?'#ffffff':c,al*f);ctx.lineWidth=e.t===2?(al>.5?1.6:.8):.6;ctx.stroke();if(e.t===2&&(lit||al>.5)){const u=(ts/2600+e.ph)%1,px=a.x+(b.x-a.x)*u,py=a.y+(b.y-a.y)*u;ctx.beginPath();ctx.arc(px,py,al>.5?2.6:1.6,0,7);ctx.fillStyle=rgba(DIRECTIONS[e.b.dir].color,(al>.5?1:.7)*f);ctx.fill()}});
    const vis=nodes.filter(n=>P.get(n)).sort((u,v)=>P.get(v).z-P.get(u).z);vis.forEach(n=>{const p=P.get(n),c=DIRECTIONS[n.dir].color,al=(live(n)?1:.2)*p.f,r=Math.max(.6,n.r*p.k*1.1);if(!n.dust){const g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,r*4);g.addColorStop(0,rgba(c,.35*al));g.addColorStop(1,rgba(c,0));ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y,r*4,0,7);ctx.fill()}ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);ctx.fillStyle=n.dust?rgba('#cfd6ee',.5*al):rgba(c,al);ctx.fill()});
    hov=null;let best=14;named.forEach(n=>{const p=P.get(n);if(!p)return;const d=Math.hypot(p.x-mx,p.y-my);if(d<Math.max(best,n.r*p.k*2)&&live(n)){best=d;hov=n}});canvas.style.cursor=hov?'pointer':drag?'grabbing':'grab';
-   named.forEach(n=>{const p=P.get(n);if(!p)return;const c=DIRECTIONS[n.dir].color,show=n.hub?(focus<0||focus===n.dir)&&!sel||n===sel:(D<420||n===hov||n===sel||(sel&&rel(n))||focus===n.dir);if(!show||!live(n)&&n!==sel)return;pill(n.name,p.x,p.y-(n.hub?16:12),c,Math.min(1,p.f+.2),n.hub)});
+   ctx.font='10px ui-monospace,Menlo,monospace';const labelBoxes=[];let zoomLabels=0;
+   named.forEach(n=>{const p=P.get(n);if(!p)return;const c=DIRECTIONS[n.dir].color;
+    // Subsection labels are a camera-zoom layer, not a hover-only affordance.
+    const zoomLayer=D<620&&!n.hub&&!n.apiId&&p.f>.12;
+    const focusedLayer=focus===n.dir&&!n.hub&&!n.apiId;
+    const show=n.hub?(focus<0||focus===n.dir)&&!sel||n===sel:(n.apiId?(n===hov||n===sel):(zoomLayer||focusedLayer||n===hov||n===sel));
+    if(!show||!live(n)&&n!==sel)return;
+    const label=n.name.length>27?n.name.slice(0,24)+'…':n.name;
+    const width=ctx.measureText(label).width+18,height=19,x=p.x-width/2,y=p.y-(n.hub?16:12)-height/2;
+    if(!n.hub&&!n.apiId&&n!==hov&&n!==sel){
+      if(zoomLabels>=40)return;
+      if(labelBoxes.some(b=>x<b.x+b.w+5&&x+width+5>b.x&&y<b.y+b.h+4&&y+height+4>b.y))return;
+      labelBoxes.push({x,y,w:width,h:height});zoomLabels++;
+    }
+    pill(n.name,p.x,p.y-(n.hub?16:12),c,Math.min(1,p.f+.2),n.hub)
+   });
    if(sel){const p=P.get(sel);if(p){const c=DIRECTIONS[sel.dir].color,R=16+Math.sin(ts/400)*1.5,a0=ts/700;ctx.lineWidth=2.5;[[0,1.6,c],[2.4,3.3,'#ffffff'],[4,5,c]].forEach(([s0,s1,col])=>{ctx.beginPath();ctx.arc(p.x,p.y,R,a0+s0,a0+s1);ctx.strokeStyle=rgba(col,.9);ctx.stroke()});ctx.lineWidth=1;ctx.beginPath();ctx.arc(p.x,p.y,R+7,0,7);ctx.strokeStyle=rgba(c,.25);ctx.stroke();const l1=sel.hub?'direction':DIRECTIONS[sel.dir].name,l2='influences: '+(sel.out.map(x=>x.name).join(', ')||'—'),l3='depends on: '+(sel.inn.map(x=>x.name).join(', ')||'—');ctx.font='10px ui-monospace,Menlo,monospace';const w=Math.min(300,Math.max(ctx.measureText(l2).width,ctx.measureText(l3).width,110)+22),bx=Math.min(W-w-12,p.x+26),by=Math.min(H-80,p.y+20);ctx.fillStyle='rgba(10,10,16,.88)';ctx.strokeStyle=rgba(c,.6);ctx.lineWidth=1;ctx.beginPath();if(ctx.roundRect)ctx.roundRect(bx,by,w,62,7);else ctx.rect(bx,by,w,62);ctx.fill();ctx.stroke();ctx.textAlign='left';ctx.fillStyle='#fff';ctx.font='bold 11px ui-monospace,Menlo,monospace';ctx.fillText(sel.name,bx+10,by+14);ctx.font='10px ui-monospace,Menlo,monospace';ctx.fillStyle=rgba(c,1);ctx.fillText(l1,bx+10,by+28);ctx.fillStyle='#9a9aae';ctx.fillText(l2.slice(0,44),bx+10,by+42);ctx.fillText(l3.slice(0,44),bx+10,by+55)}}
    raf=requestAnimationFrame(frame)
   }
   const pos=e=>{const r=canvas.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
   const onDown=e=>{canvas.setPointerCapture(e.pointerId);[mx,my]=pos(e);drag={x:mx,y:my,moved:0};idle=0};
   const onMove=e=>{const[x,y]=pos(e);if(drag){const dx=x-mx,dy=y-my;drag.moved+=Math.abs(dx)+Math.abs(dy);yaw+=dx*.006;pitch=Math.max(-1.3,Math.min(1.3,pitch+dy*.006));idle=0}mx=x;my=y};
-  const onUp=()=>{if(drag&&drag.moved<5){if(hov){sel=hov;focus=-1;Array.from(legend.children).forEach(c=>c.classList.remove('on'));Tt={x:hov.x,y:hov.y,z:hov.z};Dt=190;const record=recordForNode.get(hov);if(record)openRecordRef.current?.(record)}else if(sel){sel=null;Tt={x:0,y:0,z:0};Dt=720}}drag=null};
+  const onUp=()=>{if(drag&&drag.moved<5){if(hov){sel=hov;focus=hov.dir;Array.from(legend.children).forEach((c,i)=>c.classList.toggle('on',i===focus));Tt=hov.hub?{...DIRECTIONS[hov.dir].p}:{x:hov.x,y:hov.y,z:hov.z};Dt=hov.hub?330:190;const record=recordForNode.get(hov);if(record)openRecordRef.current?.(record)}else if(sel){sel=null;Tt={x:0,y:0,z:0};Dt=720}}drag=null};
   const onLeave=()=>{mx=my=-1};
   const onWheel=e=>{e.preventDefault();Dt=Math.max(90,Math.min(1100,Dt*(1+e.deltaY*.0012)));idle=0};
   canvas.addEventListener('pointerdown',onDown);canvas.addEventListener('pointermove',onMove);canvas.addEventListener('pointerup',onUp);canvas.addEventListener('pointercancel',onUp);canvas.addEventListener('pointerleave',onLeave);canvas.addEventListener('wheel',onWheel,{passive:false});
@@ -229,10 +261,10 @@ export default function Universe4(){
   return ()=>{graphCancelled=true;cancelAnimationFrame(raf);ro.disconnect();canvas.removeEventListener('pointerdown',onDown);canvas.removeEventListener('pointermove',onMove);canvas.removeEventListener('pointerup',onUp);canvas.removeEventListener('pointercancel',onUp);canvas.removeEventListener('pointerleave',onLeave);canvas.removeEventListener('wheel',onWheel);legend.remove();canvas.remove()};
  },[]);
  const active=DIRECTIONS.find(x=>x.id===selected);
- return <main className="u4" ref={host}>
+ return <><AppNavigation /><main className="u4" ref={host}>
   <style>{css}</style><div className="u4-head"><div className="u4-kicker">BUSINESS MAP · EVERYTHING IS CONNECTED</div></div>
   <div className="u4-live"><i/>CONNECTING TO NEON</div>
-  <button className="u4-core-trigger" type="button" onClick={()=>{const next=!coreOpen;setCoreOpen(next);if(next)loadCore();}}>CORE ANALYSIS ↗</button>
+  <button className="u4-core-trigger" type="button" onClick={()=>{window.location.href='/universe-core'}}>ACCOUNTING CORE ↗</button>
   {coreOpen&&<aside className="u4-core-panel">
    <div className="u4-core-head"><b>UNIVERSE CORE / BUSINESS ANALYSIS</b><button type="button" onClick={()=>setCoreOpen(false)}>×</button></div>
    {coreLoading&&<div className="u4-core-loading">CALCULATING FROM LIVE WORKSPACE DATA…</div>}
@@ -252,5 +284,5 @@ export default function Universe4(){
    <button className="u4-core-trigger" style={{position:'static',marginTop:12}} type="button" onClick={loadCore}>REFRESH ANALYSIS ↻</button>
   </aside>}
   <div className="u4-hint">DRAG TO ROTATE · WHEEL TO ZOOM · CLICK A NODE TO FOCUS / OPEN ITS DATA</div>
-  <div className="u4-windows">{windows.map(w=><DataWindow key={w.id} win={w} onClose={closeWindow} onFront={frontWindow} onMove={moveWindow} onResize={resizeWindow}/>)}</div></main>;
+  <div className="u4-windows">{windows.map(w=><DataWindow key={w.id} win={w} onClose={closeWindow} onFront={frontWindow} onMove={moveWindow} onResize={resizeWindow}/>)}</div></main></>
 }

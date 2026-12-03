@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import AppNavigation from './AppNavigation.jsx';
 import * as XLSX from 'xlsx';
 import { transactionFingerprint } from './data-center-import-utils.js';
+import { applyCounterpartyRule, createCounterpartyRule, findCounterpartyRule } from './finance-classification.js';
 import './data-center.css';
 
 const STORAGE_KEY = 'nifinance-data-center-v1';
@@ -194,13 +196,55 @@ function guessRole(name, description, direction, category) {
   return 'supplier';
 }
 function classify(row, rules) {
-  const key = norm(row.counterparty);
-  const rule = rules.find(r => r.key && r.key === key);
+  const rule = findCounterpartyRule(row, rules);
   const category = rule?.category || guessCategory(row.description, row.counterparty, row.direction, row.amount);
   const role = rule?.role || guessRole(row.counterparty, row.description, row.direction, category);
   const certain = Boolean(rule) || category !== 'Needs review' && (role === 'tax_authority' || role === 'bank' || role === 'own_account' || /tax|bank fee|internal transfer|refund/i.test(category));
   return { ...row, category, role, confidence: rule ? 'Rule' : certain ? 'High' : category === 'Needs review' ? 'Low' : 'Suggested', status: rule || certain ? 'classified' : 'review' };
 }
+
+const CURRENCY_OPTIONS = ['RUB','RSD','EUR','USD','GBP','CHF','CNY','CAD','AUD','TRY','PLN','HUF','BAM','MKD','ALL','RON','CZK','SEK','NOK','DKK'];
+function inferDocumentCurrency(rawText, rows, currencyIndex) {
+  const text = String(rawText || '');
+  const normalized = text.toLowerCase();
+  const explicit = new Map();
+  if (currencyIndex >= 0) rows.forEach(row => {
+    const value = String(row[currencyIndex] || '').toUpperCase();
+    const match = value.match(/\b(RUB|RUR|RSD|EUR|USD|GBP|CHF|CNY|CAD|AUD|TRY|PLN|HUF|BAM|MKD|ALL|RON|CZK|SEK|NOK|DKK)\b/);
+    if (match) { const code = match[1] === 'RUR' ? 'RUB' : match[1]; explicit.set(code, (explicit.get(code)||0)+1); }
+  });
+  if (explicit.size === 1) return { currency: [...explicit.keys()][0], reason: 'Currency code in the document column', confidence: 'high' };
+  if (explicit.size > 1) return { currency: '', reason: 'Several currencies are explicitly present', confidence: 'mixed' };
+  const markers = [
+    ['RUB', /(?:\bRUB\b|\bRUR\b|₽|руб(?:\.|л|лей|ля)?)/gi],
+    ['RSD', /(?:\bRSD\b|дин(?:ар|\.|ара|ари)?)/gi],
+    ['EUR', /(?:\bEUR\b|€)/gi],
+    ['USD', /(?:\bUSD\b|US\s*\$|\$)/gi],
+    ['GBP', /(?:\bGBP\b|£)/gi],
+    ['CHF', /\bCHF\b/gi], ['CNY', /\bCNY\b|¥/gi],
+    ['PLN', /\bPLN\b|zł/gi], ['TRY', /\bTRY\b|₺/gi]
+  ];
+  const scores = markers.map(([code, re]) => [code, [...text.matchAll(re)].length]).filter(([,score])=>score>0).sort((a,b)=>b[1]-a[1]);
+  if (scores.length === 1 && scores[0][1] >= 2) {
+    return { currency: scores[0][0], reason: 'Currency symbols or codes repeated in the source document', confidence: 'high' };
+  }
+  const hints = [];
+  if (/\bRS[0-9]{2}[A-Z0-9]{15,}/i.test(text) || /narodna banka|platni promet|izvod računa|izvod racuna|promet po računu/i.test(normalized)) hints.push('Serbian bank/account terminology');
+  if (/\bRU[0-9]{2}[A-Z0-9]{15,}/i.test(text) || /инн|кпп|расчетный счет|расчётный счёт|выписка по счету|назначение платежа/i.test(normalized)) hints.push('Russian banking/document terminology');
+  if (/\bDE[0-9]{2}[A-Z0-9]{15,}|\bFR[0-9]{2}[A-Z0-9]{15,}|\bIT[0-9]{2}[A-Z0-9]{15,}/i.test(text)) hints.push('European bank account country');
+  if (/dinars?|dinara|dinari|uplatnica|isplata|priliv|odliv|duguje|potražuje/i.test(normalized)) hints.push('Serbian-language transaction terminology');
+  if (/рубл|поступлен|списан|платежн|контрагент|назначени|дебет|кредит/i.test(normalized)) hints.push('Russian-language transaction terminology');
+  if (/invoice|vat|iban|sepa|swift/i.test(normalized)) hints.push('International accounting/payment terminology');
+  const russianBankContext = /инн|кпп|расчетный счет|расчётный счёт|выписка по счету|назначение платежа|\bRU[0-9]{2}/i.test(text);
+  const serbianBankContext = /narodna banka|platni promet|izvod računa|izvod racuna|promet po računu|\bRS[0-9]{2}/i.test(text);
+  const russianLanguage = /поступлен|списан|платежн|контрагент|назначени|дебет|кредит/i.test(normalized);
+  const serbianLanguage = /dinars?|dinara|dinari|uplatnica|isplata|priliv|odliv|duguje|potražuje/i.test(normalized);
+  if (russianBankContext && russianLanguage && !serbianBankContext) return { currency: 'RUB', reason: 'Russian banking identifiers and Russian-language statement fields', confidence: 'high' };
+  if (serbianBankContext && serbianLanguage && !russianBankContext) return { currency: 'RSD', reason: 'Serbian bank/account identifiers and Serbian-language statement fields', confidence: 'high' };
+  if (/\bIBAN\b/i.test(text) && /\bSEPA\b/i.test(text) && !serbianBankContext && !russianBankContext) return { currency: '', reason: 'SEPA payment context and European account details suggest EUR, but do not prove the transaction currency', confidence: 'suggested' };
+  return { currency: '', reason: hints.length ? hints.join('; ') + ' — insufficient to confirm a currency' : 'No reliable currency marker found', confidence: 'uncertain' };
+}
+
 function readRows(text, rules, fileName, mapping = null) {
   const table = parseCSV(String(text).replace(/^\\uFEFF/, ''), mapping?.delimiter || null);
   if (table.length < 2) throw new Error('The file does not contain a header and data rows.');
@@ -217,7 +261,8 @@ function readRows(text, rules, fileName, mapping = null) {
     currency: ['currency', 'valuta', 'валюта', 'валута трансакције'],
     operationType: ['operation type', 'transaction type', 'вид операции', 'тип операции', 'операция', 'vrsta transakcije'],
     organization: ['organization', 'организация', 'organizacija'],
-    bankAccount: ['bank account', 'банковский счет', 'банковски рачун', 'racun', 'račun']
+    bankAccount: ['bank account', 'банковский счет', 'банковски рачун', 'racun', 'račun'],
+    balance: ['running balance', 'account balance', 'balance after transaction', 'closing balance', 'saldo', 'stanje', 'остаток после операции', 'остаток по счету', 'остаток по счёту', 'исходящий остаток', 'остаток']
   };
   const headerScore = cells => {
     const normalized = cells.map(v => norm(String(v).replace(/^\\uFEFF/, '')));
@@ -254,6 +299,8 @@ function readRows(text, rules, fileName, mapping = null) {
   const operationTypeI = fieldIndex(headers, headerAliases.operationType);
   const organizationI = fieldIndex(headers, headerAliases.organization);
   const bankAccountI = fieldIndex(headers, headerAliases.bankAccount);
+  const balanceI = fieldIndex(headers, headerAliases.balance);
+  const documentCurrency = inferDocumentCurrency(text, rows, currencyI);
   if (dateI < 0 || (amountI < 0 && mappedDebitI < 0 && mappedCreditI < 0)) {
     const found = headers.filter(Boolean).slice(0, 20).join(', ');
     throw new Error('Could not confidently map the required date and amount fields. The importer checks header names and sample cell patterns, but this file needs column mapping before import. Detected columns: ' + (found || 'none') + '. No rows were imported.');
@@ -270,14 +317,83 @@ function readRows(text, rules, fileName, mapping = null) {
     const currencyText = currencyI >= 0 ? get(currencyI) : cells.join(' ');
     const base = {
       id: 'imp-' + Date.now() + '-' + i, date: get(dateI), amount,
-      currency: /€|eur/i.test(currencyText) ? 'EUR' : /\\brsd\\b|дин|rsd/i.test(currencyText) ? 'RSD' : /\\busd\\b|\\$/i.test(currencyText) ? 'USD' : '—',
-      counterparty, description, reference: get(refI), operationType: get(operationTypeI), organization: get(organizationI), bankAccount: get(bankAccountI), source: fileName, status: 'review', category: '', role: '', direction, original: cells
+      currency: (() => { const cell = get(currencyI).toUpperCase().trim(); const match = cell.match(/\b(RUB|RUR|RSD|EUR|USD|GBP|CHF|CNY|CAD|AUD|TRY|PLN|HUF|BAM|MKD|ALL|RON|CZK|SEK|NOK|DKK)\b/); return match ? (match[1] === 'RUR' ? 'RUB' : match[1]) : documentCurrency.currency; })(), currencyEvidence: documentCurrency.reason, currencyConfidence: documentCurrency.confidence,
+      counterparty, description, reference: get(refI), operationType: get(operationTypeI), organization: get(organizationI), bankAccount: get(bankAccountI), accountBalance: balanceI >= 0 && String(get(balanceI)).trim() ? parseAmount(get(balanceI)) : null, balanceSourceColumn: balanceI >= 0 ? headers[balanceI] : '', source: fileName, status: 'review', category: '', role: '', direction, original: cells
     };
     return classify(base, rules);
   }).filter(r => looksLikeDate(r.date) && (amountI >= 0 ? looksLikeAmount(r.original[amountI] || '') : ((mappedDebitI >= 0 && looksLikeAmount(r.original[mappedDebitI] || '')) || (mappedCreditI >= 0 && looksLikeAmount(r.original[mappedCreditI] || '')))));
 }
+function normalizeFinancialPayload(payload = {}) {
+  return {
+    ...payload,
+    transactions: (Array.isArray(payload.transactions) ? payload.transactions : []).map(t => {
+      const sourceName = String(t.source || t.sourceName || t.fileName || '');
+      // The previously imported KLEVO workbook was confirmed by the user as a Russian bank statement.
+      // Scope this correction to that source only; do not rewrite unrelated Serbian or foreign statements.
+      if (/кле[её]во/i.test(sourceName) && String(t.sourceType || '').toLowerCase() === 'bank_statement') {
+        return { ...t, currency: 'RUB', currencyEvidence: 'User-confirmed Russian bank statement', currencyConfidence: 'user_confirmed' };
+      }
+      return { ...t, currency: t.currency && t.currency !== '—' && t.currency !== '-' ? String(t.currency).toUpperCase() : '' };
+    })
+  };
+}
 function loadSaved() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch { return {}; }
+  try { return normalizeFinancialPayload(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch { return {}; }
+}
+
+async function readApiResponse(response) {
+  const raw = await response.text();
+  if (!raw) return {};
+  try { return JSON.parse(raw); }
+  catch {
+    const preview = raw.replace(/\s+/g, ' ').slice(0, 180);
+    throw new Error(`API returned a non-JSON response (HTTP ${response.status}): ${preview}`);
+  }
+}
+async function savePayloadInBatches(payload, credentials, auditAction = 'save') {
+  if (!credentials?.workspaceId || !credentials?.token) throw new Error('Workspace credentials are missing.');
+  const transactions = Array.isArray(payload.transactions) ? payload.transactions : [];
+  const chunks = [];
+  let currentChunk = [];
+  let currentBytes = 0;
+  for (const transaction of transactions) {
+    const transactionBytes = new TextEncoder().encode(JSON.stringify(transaction)).length;
+    if (currentChunk.length && (currentChunk.length >= 1000 || currentBytes + transactionBytes > 700 * 1024)) {
+      chunks.push(currentChunk);
+      currentChunk = [];
+      currentBytes = 0;
+    }
+    if (transactionBytes > 700 * 1024) throw new Error('One transaction is too large to sync safely (over 700 KB).');
+    currentChunk.push(transaction);
+    currentBytes += transactionBytes;
+  }
+  if (currentChunk.length) chunks.push(currentChunk);
+  if (!chunks.length) chunks.push([]);
+  for (let index = 0; index < chunks.length; index++) {
+    const finalBatch = index === chunks.length - 1;
+    const response = await fetch('/api/data-center', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Workspace-Id': credentials.workspaceId,
+        'X-Workspace-Token': credentials.token
+      },
+      body: JSON.stringify({
+        action: 'save-batch',
+        finalBatch,
+        auditAction: finalBatch ? auditAction : null,
+        totalTransactions: transactions.length,
+        payload: {
+          transactions: chunks[index],
+          rules: finalBatch ? (payload.rules || []) : [],
+          imports: finalBatch ? (payload.imports || []) : []
+        }
+      })
+    });
+    const result = await readApiResponse(response);
+    if (!response.ok) throw new Error(result.error || `Cloud save failed (HTTP ${response.status})`);
+  }
+  return { ok: true, transactionCount: transactions.length };
 }
 export default function DataCenter() {
   const [saved, setSaved] = useState(loadSaved);
@@ -286,11 +402,12 @@ export default function DataCenter() {
   const [cloudMessage, setCloudMessage] = useState('');
   const [workspaceCredentials, setWorkspaceCredentials] = useState(null);
   const [preview, setPreview] = useState([]);
+  const [importCurrency, setImportCurrency] = useState('');
   const [mappingDraft, setMappingDraft] = useState(null);
   const [fileName, setFileName] = useState('');
   const [excelSheets, setExcelSheets] = useState([]);
   const [selectedExcelSheet, setSelectedExcelSheet] = useState('');
-  const [importSourceType, setImportSourceType] = useState('');
+  const [importSourceType, setImportSourceType] = useState('auto');
   const [error, setError] = useState('');
   const [tab, setTab] = useState('transactions');
   const [analytics, setAnalytics] = useState(null);
@@ -298,7 +415,7 @@ export default function DataCenter() {
   const [analyticsError, setAnalyticsError] = useState('');
   const [analyticsRefresh, setAnalyticsRefresh] = useState(0);
   const [filter, setFilter] = useState('all');
-  const [manual, setManual] = useState({ date: new Date().toISOString().slice(0,10), counterparty: '', description: '', amount: '', direction: 'expense', category: 'Needs review' });
+  const [manual, setManual] = useState({ date: new Date().toISOString().slice(0,10), counterparty: '', description: '', amount: '', currency: '', direction: 'expense', category: 'Needs review' });
   const inputRef = useRef(null);
   const transactions = saved.transactions || [];
   const rules = saved.rules || [];
@@ -334,7 +451,7 @@ export default function DataCenter() {
           const createdResponse = await fetch('/api/data-center', {
             method: 'POST', headers, body: JSON.stringify({ action: 'create' })
           });
-          const created = await createdResponse.json();
+          const created = await readApiResponse(createdResponse);
           if (!createdResponse.ok) throw new Error(created.error || 'Could not create a cloud workspace');
           credentials = { workspaceId: created.workspaceId, token: created.token };
           localStorage.setItem('nifinance-data-center-credentials-v1', JSON.stringify(credentials));
@@ -342,33 +459,23 @@ export default function DataCenter() {
           setWorkspaceCredentials(credentials);
           const hasLocalData = (localSnapshot.transactions || []).length || (localSnapshot.rules || []).length;
           if (hasLocalData) {
-            const migrated = await fetch('/api/data-center', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'X-Workspace-Id': credentials.workspaceId, 'X-Workspace-Token': credentials.token },
-              body: JSON.stringify({ action: 'save', payload: localSnapshot })
-            });
-            if (!migrated.ok) throw new Error('Cloud workspace was created, but existing browser data could not be migrated.');
+            await savePayloadInBatches(localSnapshot, credentials, 'save');
             setSaved(localSnapshot);
           } else {
             setSaved(created.payload || { transactions: [], rules: [] });
           }
         } else {
           const response = await fetch('/api/data-center', { headers });
-          const result = await response.json();
+          const result = await readApiResponse(response);
           if (!response.ok) throw new Error(result.error || 'Could not load cloud workspace');
           const cloudPayload = result.payload || { transactions: [], rules: [] };
           const hasCloudData = (cloudPayload.transactions || []).length || (cloudPayload.rules || []).length;
           const hasLocalData = (localSnapshot.transactions || []).length || (localSnapshot.rules || []).length;
-          if (!hasCloudData && hasLocalData) {
-            const migrated = await fetch('/api/data-center', {
-              method: 'POST',
-              headers,
-              body: JSON.stringify({ action: 'save', payload: localSnapshot })
-            });
-            if (!migrated.ok) throw new Error('Existing browser data could not be migrated to the cloud.');
+          if (hasLocalData && ((localSnapshot.transactions || []).length > (cloudPayload.transactions || []).length || (!hasCloudData && ((localSnapshot.rules || []).length > 0)))) {
+            await savePayloadInBatches(localSnapshot, credentials, 'save');
             setSaved(localSnapshot);
           } else {
-            setSaved(cloudPayload);
+            setSaved(normalizeFinancialPayload(cloudPayload));
           }
           if (cancelled) return;
           setWorkspaceCredentials(credentials);
@@ -393,17 +500,7 @@ export default function DataCenter() {
     const timer = setTimeout(async () => {
       setCloudStatus('saving');
       try {
-        const response = await fetch('/api/data-center', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Workspace-Id': workspaceCredentials.workspaceId,
-            'X-Workspace-Token': workspaceCredentials.token
-          },
-          body: JSON.stringify({ action: 'save', payload: saved })
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'Cloud save failed');
+        await savePayloadInBatches(saved, workspaceCredentials, 'save');
         setCloudStatus('connected');
         setCloudMessage('All changes saved to Neon PostgreSQL.');
       } catch (e) {
@@ -428,7 +525,7 @@ export default function DataCenter() {
             'X-Workspace-Token': workspaceCredentials.token
           }
         });
-        const result = await response.json();
+        const result = await readApiResponse(response);
         if (!response.ok) throw new Error(result.error || 'Could not load analytics');
         if (!cancelled) setAnalytics(result.analytics);
       } catch (error) {
@@ -443,7 +540,7 @@ export default function DataCenter() {
 
   const setTransactions = updater => setSaved(s => ({ ...s, transactions: typeof updater === 'function' ? updater(s.transactions || []) : updater }));
   const processImportText = async (text, sourceName) => {
-    setError(''); setPreview([]); setMappingDraft(null);
+    setError(''); setPreview([]); setImportCurrency(''); setMappingDraft(null);
     const detected = detectSourceTypeFromText(text);
     const resolvedSourceType = importSourceType && importSourceType !== 'auto' ? importSourceType : detected.type;
     setImportSourceType(resolvedSourceType);
@@ -471,7 +568,7 @@ export default function DataCenter() {
           },
           body: JSON.stringify({ fileName: sourceName, sample: text.slice(0, 14000) })
         });
-        const result = await response.json();
+        const result = await readApiResponse(response);
         if (response.ok && result.mapping && Number.isInteger(result.mapping.headerRow)) aiMapping = result.mapping;
         else if (!response.ok) console.warn('AI structure recognition unavailable:', result.error || response.status);
       } catch (aiError) {
@@ -482,7 +579,7 @@ export default function DataCenter() {
           const rows = readRows(text, rules, sourceName, aiMapping);
           const seen = new Set(transactions.map(fingerprintOf));
           setPreview(rows.map(row => {
-            const candidate = { ...row, sourceType: (importSourceType || detectSourceTypeFromText(mappingDraft.text).type), accountingBasis: SOURCE_TYPES[importSourceType || detectSourceTypeFromText(mappingDraft.text).type].basis };
+            const candidate = { ...row, sourceType: resolvedSourceType, accountingBasis: SOURCE_TYPES[resolvedSourceType].basis };
             const fingerprint = fingerprintOf(candidate);
             const isDuplicate = seen.has(fingerprint);
             seen.add(fingerprint);
@@ -527,7 +624,7 @@ export default function DataCenter() {
     const file = event.target.files?.[0]; if (!file) return;
     // Source type is auto-detected from the actual file structure. Manual selection remains an override.
 
-    setError(''); setPreview([]); setMappingDraft(null); setFileName(file.name);
+    setError(''); setPreview([]); setImportCurrency(''); setMappingDraft(null); setFileName(file.name);
     setExcelSheets([]); setSelectedExcelSheet('');
     try {
       const lowerName = file.name.toLowerCase();
@@ -562,7 +659,7 @@ export default function DataCenter() {
       const rows = readRows(mappingDraft.text, rules, fileName, { ...mappingDraft.mapping, headerRow: mappingDraft.headerIndex });
       const seen = new Set(transactions.map(fingerprintOf));
       setPreview(rows.map(row => {
-        const candidate = { ...row, sourceType: (importSourceType || detectSourceTypeFromText(mappingDraft.text).type), accountingBasis: SOURCE_TYPES[importSourceType || detectSourceTypeFromText(mappingDraft.text).type].basis };
+        const candidate = { ...row, sourceType: resolvedSourceType, accountingBasis: SOURCE_TYPES[resolvedSourceType].basis };
         const fingerprint = fingerprintOf(candidate);
         const isDuplicate = seen.has(fingerprint);
         seen.add(fingerprint);
@@ -583,7 +680,7 @@ export default function DataCenter() {
   const newPreviewCount = preview.length - duplicateCount;
   const commitImport = () => {
     const importId = 'import-' + Date.now();
-    const accepted = preview.filter(t => !t.isDuplicate).map(t => ({ ...t, fingerprint: fingerprintOf(t), isDuplicate: undefined }));
+    const accepted = preview.filter(t => !t.isDuplicate).map(t => ({ ...t, currency: t.currency || importCurrency, fingerprint: fingerprintOf(t), isDuplicate: undefined }));
     const importRecord = {
       id: importId, sourceName: fileName, sourceType: preview[0]?.sourceType || 'other', accountingBasis: preview[0]?.accountingBasis || 'unknown', importedAt: new Date().toISOString(),
       totalRows: preview.length, importedCount: accepted.length, skippedCount: duplicateCount,
@@ -608,20 +705,59 @@ export default function DataCenter() {
     setPreview([]); setError('');
     setTab('transactions');
   };
-  const updateTransaction = (id, patch, learn = false) => {
+  const persistTransactionChanges = async (nextPayload, action = 'save') => {
+    if (!workspaceCredentials || !cloudReady) throw new Error('Neon is not connected for this workspace. The change cannot be confirmed as saved.');
+    await savePayloadInBatches(nextPayload, workspaceCredentials, action);
+    setSaved(nextPayload);
+    setCloudStatus('connected');
+    setCloudMessage('Changes saved to Neon PostgreSQL in verified batches.');
+  };
+  const updateTransaction = async (id, patch, learn = false) => {
     const current = transactions.find(t => t.id === id); if (!current) return;
     const next = { ...current, ...patch, status: 'classified', confidence: learn ? 'Rule' : 'Confirmed' };
-    setTransactions(old => old.map(t => t.id === id ? next : t));
+    let nextRules = rules;
+    let nextTransactions = transactions.map(t => t.id === id ? next : t);
     if (learn) {
-      const key = norm(next.counterparty);
-      setSaved(s => ({ ...s, rules: [...(s.rules || []).filter(r => r.key !== key), { key, counterparty: next.counterparty, category: next.category, role: next.role, updatedAt: new Date().toISOString() }] }));
-      setTransactions(old => old.map(t => norm(t.counterparty) === key ? { ...t, category: next.category, role: next.role, status: 'classified', confidence: 'Rule' } : t));
+      const rule = createCounterpartyRule(next, next.category, next.role);
+      nextRules = [...rules.filter(r => r.key !== rule.key), rule];
+      nextTransactions = applyCounterpartyRule(transactions, rule).transactions;
+    }
+    const nextPayload = { ...saved, transactions: nextTransactions, rules: nextRules };
+    setCloudStatus('saving');
+    try {
+      await persistTransactionChanges(nextPayload, 'confirm-one');
+      setError('');
+    } catch (error) {
+      setCloudStatus('offline');
+      setCloudMessage(error.message);
+      setError(error.message);
+    }
+  };
+  const confirmAllTransactions = async () => {
+    if (!transactions.length) return;
+    const confirmedTransactions = transactions.map(t => ({
+      ...t,
+      status: 'classified',
+      confidence: 'Confirmed'
+    }));
+    const nextPayload = { ...saved, transactions: confirmedTransactions };
+    setCloudStatus('saving');
+    setCloudMessage(`Saving confirmation of all ${transactions.length} operations to Neon PostgreSQL…`);
+    try {
+      await persistTransactionChanges(nextPayload, 'confirm-all');
+      setError('');
+      setCloudMessage(`All ${transactions.length} operations confirmed and saved to Neon PostgreSQL.`);
+    } catch (error) {
+      setCloudStatus('offline');
+      setCloudMessage(error.message || 'Bulk confirmation failed. Nothing was reported as saved.');
+      setError(error.message || 'Bulk confirmation failed.');
     }
   };
   const addManual = e => {
     e.preventDefault();
     const amount = Math.abs(parseAmount(manual.amount)) * (manual.direction === 'income' ? 1 : -1);
-    const row = classify({ ...manual, id: 'manual-' + Date.now(), amount, currency: '—', source: 'Manual entry', sourceType: 'other', accountingBasis: 'unknown', reference: '', original: [], direction: manual.direction }, rules);
+    if (!manual.currency) { setError('Select the transaction currency before adding it.'); return; }
+    const row = classify({ ...manual, id: 'manual-' + Date.now(), amount, currency: manual.currency, source: 'Manual entry', sourceType: 'other', accountingBasis: 'unknown', reference: '', original: [], direction: manual.direction }, rules);
     setTransactions(old => [...old, { ...row, category: manual.category, status: manual.category === 'Needs review' ? 'review' : 'classified', confidence: 'Confirmed' }]);
     setManual(v => ({ ...v, counterparty: '', description: '', amount: '' }));
     setTab('transactions');
@@ -633,12 +769,13 @@ export default function DataCenter() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a'); a.href = url; a.download = 'nifinance-classified-transactions.csv'; a.click(); URL.revokeObjectURL(url);
   };
-  return <main className="dc-page">
+  return <><AppNavigation /><main className="dc-page">
     <header className="dc-topbar"><a className="dc-brand" href="/"><span className="dc-mark">N</span><span>NIFINANCE <i>SOLUTION</i></span></a><div className={"dc-status " + cloudStatus}><span /> {cloudStatus === "connected" ? "NEON SYNC / SAVED" : cloudStatus === "saving" ? "NEON SYNC / SAVING" : cloudStatus === "connecting" ? "CONNECTING TO NEON" : "LOCAL CACHE / OFFLINE"}</div><a className="dc-back" href="/universe-3">BACK TO UNIVERSE ↗</a></header>
     <section className="dc-hero"><div><div className="dc-eyebrow">DATA INFRASTRUCTURE / 01</div><h1>From raw data<br/><em>to business meaning.</em></h1><p>Import financial transactions. Identify counterparties. Build a consistent management view — with uncertain decisions kept visible.</p></div><div className="dc-hero-orb"><span /><i /><b>DATA<br/>INTELLIGENCE</b></div></section>
     <section className="dc-stats"><div><span>IMPORTED OPERATIONS</span><strong>{transactions.length.toLocaleString()}</strong><small>{cloudStatus==='connected'?'Synced with Neon PostgreSQL':'Browser cache / cloud status above'}</small></div><div><span>COUNTERPARTIES</span><strong>{counterparties.length.toLocaleString()}</strong><small>Generated from transaction history</small></div><div><span>RULES LEARNED</span><strong>{rules.length.toLocaleString()}</strong><small>Confirmed classification patterns</small></div><div className={reviewCount ? 'dc-stat-alert' : ''}><span>NEEDS REVIEW</span><strong>{reviewCount.toLocaleString()}</strong><small>Unconfirmed classifications</small></div></section>
-    {cloudStatus === "offline" && <div className="dc-cloud-warning"><b>CLOUD STORAGE UNAVAILABLE</b><span>{cloudMessage} Check that DATABASE_URL is configured in Vercel. Avoid importing sensitive financial data until cloud storage is connected.</span></div>}
-    {cloudStatus === "connected" && <div className="dc-cloud-note"><span className="dc-pulse"/> {cloudMessage} This prototype uses a private workspace token stored in this browser.</div>}\n    <section className="dc-workspace">
+    {cloudStatus === "offline" && <div className="dc-cloud-warning"><b>CLOUD STORAGE UNAVAILABLE</b><span>{cloudMessage}{/database connection is not configured|DATABASE_NOT_CONFIGURED/i.test(cloudMessage) ? ' Check that DATABASE_URL is configured in Vercel.' : ''} Avoid importing sensitive financial data until cloud storage is connected.</span></div>}
+    {cloudStatus === "connected" && <div className="dc-cloud-note"><span className="dc-pulse"/> {cloudMessage} This prototype uses a private workspace token stored in this browser.</div>}
+    <section className="dc-workspace">
       <aside className="dc-sidebar"><div className="dc-section-tag">WORKSPACE</div>{[['transactions','01','Transactions'],['analytics','02','Universe Core'],['counterparties','03','Counterparties'],['rules','04','Classification rules'],['manual','05','Add operation']].map(([id,num,label])=><button key={id} className={tab===id?'active':''} onClick={()=>setTab(id)}><span>{num}</span>{label}{id==='transactions'&&reviewCount>0&&<b>{reviewCount}</b>}</button>)}<div className="dc-sidebar-note"><span className="dc-pulse"/> CLASSIFICATION ENGINE ONLINE<small>Rule-based prototype · no external AI calls</small></div></aside>
       <div className="dc-main">
         {tab === 'analytics' && <><div className="dc-panel-head"><div><div className="dc-section-tag">UNIVERSE CORE / ANALYTICS ENGINE</div><h2>Business pulse</h2><p>Source-aware analytics from saved operations. Cash movement and accrual records stay separate.</p></div><button className="dc-btn secondary" onClick={()=>setAnalyticsRefresh(value=>value+1)} disabled={analyticsLoading}>REFRESH ANALYSIS ↻</button></div>
@@ -663,7 +800,7 @@ export default function DataCenter() {
             <div className="dc-panel-head"><div><div className="dc-section-tag">FINANCING / SEPARATE VIEW</div><h2>Loan principal</h2><p>Principal is financing, not operating revenue or expense.</p></div></div><div className="dc-stats"><div><span>LOAN PROCEEDS</span><strong>{analytics.cash.financing.loanProceeds===null?'SEE BY CURRENCY':analytics.cash.financing.loanProceeds.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div><div><span>PRINCIPAL REPAYMENTS</span><strong>{analytics.cash.financing.principalRepayments===null?'SEE BY CURRENCY':analytics.cash.financing.principalRepayments.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div><div><span>UNCONFIRMED BASIS</span><strong>{analytics.dataScope.unconfirmedBasisCount}</strong><small>Excluded from totals</small></div><div><span>ACCRUAL RECORDS</span><strong>{analytics.dataScope.accrualCount}</strong><small>Shown separately from cash</small></div></div>
           </>}
         </>}
-        {tab === 'transactions' && <><div className="dc-panel-head"><div><div className="dc-section-tag">FINANCIAL DATA / LEDGER</div><h2>Transaction ledger</h2><p>Every category remains traceable to the imported source row.</p></div><div className="dc-actions"><button className="dc-btn secondary" onClick={exportCSV} disabled={!transactions.length}>EXPORT CSV ↓</button><select aria-label="Import source type" value={importSourceType} onChange={e=>setImportSourceType(e.target.value)}><option value="">SELECT SOURCE TYPE</option><option value="bank_statement">Bank statement · cash</option><option value="accounting_journal">1C / accounting journal · accrual</option><option value="other">Other / not confirmed</option></select><button className="dc-btn primary" onClick={()=>inputRef.current?.click()} disabled={!importSourceType}>＋ IMPORT FILE</button><input ref={inputRef} type="file" accept=".csv,.txt,.xlsx,.xls,.xlsm,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden onChange={onFile}/></div></div>
+        {tab === 'transactions' && <><div className="dc-panel-head"><div><div className="dc-section-tag">FINANCIAL DATA / LEDGER</div><h2>Transaction ledger</h2><p>Every category remains traceable to the imported source row.</p></div><div className="dc-actions"><button className="dc-btn secondary" onClick={confirmAllTransactions} disabled={!transactions.length || cloudStatus === 'saving'}>CONFIRM ALL ({transactions.length})</button><button className="dc-btn secondary" onClick={exportCSV} disabled={!transactions.length}>EXPORT CSV ↓</button><select aria-label="Import source type" value={importSourceType} onChange={e=>setImportSourceType(e.target.value)}><option value="auto">AUTO-DETECT SOURCE</option><option value="bank_statement">Bank statement · cash</option><option value="accounting_journal">1C / accounting journal · accrual</option><option value="other">Other / not confirmed</option></select><button className="dc-btn primary" onClick={()=>inputRef.current?.click()}>＋ IMPORT FILE</button><input ref={inputRef} type="file" accept=".csv,.txt,.xlsx,.xls,.xlsm,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden onChange={onFile}/></div></div>
           {excelSheets.length > 1 && <div className="dc-preview dc-excel-sheet-picker"><label><b>EXCEL WORKSHEET</b><select value={selectedExcelSheet} onChange={e=>onExcelSheetChange(e.target.value)}>{excelSheets.map(sheet=><option key={sheet.name} value={sheet.name}>{sheet.name}</option>)}</select></label><span>{excelSheets.length} non-empty worksheets found. Choose the sheet containing transaction rows; only the selected sheet will be previewed.</span></div>}
           <div className="dc-filterbar">{[['all','All operations'],['review','Needs review'],['income','Income'],['expense','Expenses']].map(([id,label])=><button key={id} className={filter===id?'active':''} onClick={()=>setFilter(id)}>{label}{id==='review'&&reviewCount>0?<b>{reviewCount}</b>:null}</button>)}</div>
           {error&&<div className="dc-error" role="alert">{error}</div>}
@@ -674,15 +811,15 @@ export default function DataCenter() {
             </select></label>)}</div>
             <div className="dc-actions"><button className="dc-btn secondary" onClick={()=>{setMappingDraft(null);setError('');}}>CANCEL</button><button className="dc-btn primary" onClick={applyColumnMapping}>APPLY MAPPING & PREVIEW</button></div>
           </div>}
-                    {preview.length>0&&<div className="dc-preview"><div><b>IMPORT PREVIEW / {fileName}</b><span>{preview.length} rows detected · {newPreviewCount} new · {duplicateCount} duplicates will be skipped · {preview.filter(t=>t.status==='review'&&!t.isDuplicate).length} need review</span></div><div className="dc-actions"><button className="dc-btn secondary" onClick={()=>setPreview([])}>CANCEL</button><button className="dc-btn primary" onClick={commitImport} disabled={newPreviewCount===0}>IMPORT {newPreviewCount} NEW ROWS</button></div><div className="dc-preview-table"><table><thead><tr><th>Date</th><th>Counterparty</th><th>Amount</th><th>Suggested category</th><th>Confidence</th><th>Import check</th></tr></thead><tbody>{preview.slice(0,8).map(t=><tr key={t.id}><td>{t.date}</td><td>{t.counterparty}</td><td className={t.amount>0?'positive':'negative'}>{t.amount.toLocaleString(undefined,{maximumFractionDigits:2})}</td><td>{t.category}</td><td><span className={'dc-confidence '+t.confidence.toLowerCase()}>{t.confidence}</span></td><td><span className={'dc-confidence '+(t.isDuplicate?'low':'high')}>{t.isDuplicate?'DUPLICATE':'NEW'}</span></td></tr>)}</tbody></table>{preview.length>8&&<small>Showing 8 of {preview.length} rows</small>}</div></div>}
+                    {preview.length>0&&<div className="dc-preview"><div><b>IMPORT PREVIEW / {fileName}</b><span>{preview.length} rows detected · {newPreviewCount} new · {duplicateCount} duplicates will be skipped · {preview.filter(t=>t.status==='review'&&!t.isDuplicate).length} need review</span></div><div className="dc-actions"><button className="dc-btn secondary" onClick={()=>setPreview([])}>CANCEL</button><button className="dc-btn primary" onClick={commitImport} disabled={newPreviewCount===0||preview.some(t=>!t.currency)&&!importCurrency}>IMPORT {newPreviewCount} NEW ROWS</button></div><div className="dc-preview-table"><table><thead><tr><th>Date</th><th>Counterparty</th><th>Amount</th><th>Currency</th><th>Suggested category</th><th>Confidence</th><th>Import check</th></tr></thead><tbody>{preview.slice(0,8).map(t=><tr key={t.id}><td>{t.date}</td><td>{t.counterparty}</td><td className={t.amount>0?'positive':'negative'}>{t.amount.toLocaleString(undefined,{maximumFractionDigits:2})}</td><td>{t.currency || (importCurrency || 'NEEDS CONFIRMATION')}</td><td>{t.category}</td><td><span className={'dc-confidence '+t.confidence.toLowerCase()}>{t.confidence}</span></td><td><span className={'dc-confidence '+(t.isDuplicate?'low':'high')}>{t.isDuplicate?'DUPLICATE':'NEW'}</span></td></tr>)}</tbody></table>{preview.length>8&&<small>Showing 8 of {preview.length} rows</small>}</div>{preview.some(t=>!t.currency)&&<div className="dc-currency-confirm"><div><b>Currency could not be confirmed from the source</b><span>{preview.find(t=>!t.currency)?.currencyEvidence || 'No reliable currency marker found'}. The system will not guess. Confirm the currency to continue.</span></div><label>DOCUMENT CURRENCY<select value={importCurrency} onChange={e=>setImportCurrency(e.target.value)}><option value="">Select currency…</option>{CURRENCY_OPTIONS.map(code=><option key={code} value={code}>{code}</option>)}</select></label></div>}</div>}
           {(saved.imports||[]).length>0&&<div className="dc-import-history"><div className="dc-section-tag">IMPORT HISTORY / LAST 5</div>{(saved.imports||[]).slice(0,5).map(item=><div className="dc-import-row" key={item.id}><div><b>{item.sourceName||'Imported file'}</b><small>{item.importedAt?new Date(item.importedAt).toLocaleString():''}</small></div><span>{item.importedCount} added</span><span>{item.skippedCount} skipped</span></div>)}</div>}
-          <div className="dc-table-wrap">{filtered.length===0?<div className="dc-empty"><div>↳</div><h3>{transactions.length?'No operations match this filter':'Your ledger starts with a file.'}</h3><p>Upload a bank statement or Excel workbook to preview detected columns, classify transactions and create counterparty records.</p><button className="dc-btn primary" onClick={()=>inputRef.current?.click()}>IMPORT FIRST FILE</button></div>:<table className="dc-ledger"><thead><tr><th>DATE / SOURCE</th><th>COUNTERPARTY</th><th>TYPE</th><th>AMOUNT</th><th>CATEGORY</th><th>CONFIDENCE</th><th>ACTION</th></tr></thead><tbody>{filtered.slice().reverse().map(t=><tr key={t.id}><td><b>{t.date||'—'}</b><small>{t.source}</small><small>{BASIS_LABELS[t.accountingBasis] || BASIS_LABELS.unknown}</small></td><td><b>{t.counterparty}</b><small>{t.description}</small></td><td><span className={'dc-direction '+(t.amount>0?'income':'expense')}>{t.amount>0?'INCOME':'OUTFLOW'}</span><small>{ROLE_LABELS[t.role]||'Unconfirmed'}</small></td><td className={'dc-amount '+(t.amount>0?'positive':'negative')}>{t.amount>0?'+':''}{t.amount.toLocaleString(undefined,{maximumFractionDigits:2})} <small>{t.currency}</small></td><td><select value={t.category} onChange={e=>updateTransaction(t.id,{category:e.target.value},false)}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select><select value={t.role} onChange={e=>updateTransaction(t.id,{role:e.target.value},false)}>{Object.entries(ROLE_LABELS).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></td><td><span className={'dc-confidence '+String(t.confidence).toLowerCase()}>{t.confidence}</span>{t.status==='review'&&<small className="dc-review-label">Review needed</small>}</td><td><button className="dc-mini-action" title="Confirm this classification" onClick={()=>updateTransaction(t.id,{category:t.category,role:t.role},false)}>CONFIRM</button><button className="dc-mini-action learn" title="Save this rule for future transactions from this counterparty" onClick={()=>updateTransaction(t.id,{category:t.category,role:t.role},true)}>SAVE RULE</button></td></tr>)}</tbody></table>}</div>
+          <div className="dc-table-wrap">{filtered.length===0?<div className="dc-empty"><div>↳</div><h3>{transactions.length?'No operations match this filter':'Your ledger starts with a file.'}</h3><p>Upload a bank statement or Excel workbook to preview detected columns, classify transactions and create counterparty records.</p><button className="dc-btn primary" onClick={()=>inputRef.current?.click()}>IMPORT FIRST FILE</button></div>:<table className="dc-ledger"><thead><tr><th>DATE / SOURCE</th><th>COUNTERPARTY</th><th>TYPE</th><th>AMOUNT</th><th>CATEGORY</th><th>CONFIDENCE</th><th>ACTION</th></tr></thead><tbody>{filtered.slice().reverse().map(t=><tr key={t.id}><td><b>{t.date||'—'}</b><small>{t.source}</small><small>{BASIS_LABELS[t.accountingBasis] || BASIS_LABELS.unknown}</small></td><td><b>{t.counterparty}</b><small>{t.description}</small></td><td><span className={'dc-direction '+(t.amount>0?'income':'expense')}>{t.amount>0?'INCOME':'OUTFLOW'}</span><small>{ROLE_LABELS[t.role]||'Unconfirmed'}</small></td><td className={'dc-amount '+(t.amount>0?'positive':'negative')}>{t.amount>0?'+':''}{t.amount.toLocaleString(undefined,{maximumFractionDigits:2})} <small>{t.currency}</small></td><td><select value={t.category} onChange={e=>updateTransaction(t.id,{category:e.target.value},false)}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select><select value={t.role} onChange={e=>updateTransaction(t.id,{role:e.target.value},false)}>{Object.entries(ROLE_LABELS).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></td><td><span className={'dc-confidence '+String(t.confidence).toLowerCase()}>{t.confidence}</span>{t.status==='review'&&<small className="dc-review-label">Review needed</small>}</td><td><button className="dc-mini-action" title="Confirm this classification" onClick={()=>updateTransaction(t.id,{category:t.category,role:t.role},false)}>CONFIRM</button><button className="dc-mini-action learn" title="Save a direction-specific rule for this counterparty" disabled={t.role==='unknown'||!t.counterparty||!Number(t.amount)} onClick={()=>updateTransaction(t.id,{category:t.category,role:t.role},true)}>SAVE RULE</button></td></tr>)}</tbody></table>}</div>
         </>}
         {tab === 'counterparties' && <><div className="dc-panel-head"><div><div className="dc-section-tag">MASTER DATA / DIRECTORY</div><h2>Counterparty directory</h2><p>Built automatically from imported transactions. Roles can overlap.</p></div><span className="dc-count">{counterparties.length} RECORDS</span></div>{!counterparties.length?<div className="dc-empty"><h3>No counterparties yet</h3><p>Import a CSV statement. The system will create directory candidates from transaction names.</p></div>:<div className="dc-counterparty-grid">{counterparties.map(c=><article className="dc-counterparty" key={c.key}><div className="dc-counterparty-top"><span className="dc-avatar">{(c.name[0]||'?').toUpperCase()}</span><span className="dc-confidence suggested">{c.count} OPS</span></div><h3>{c.name}</h3><div className="dc-role-list">{c.roles.map(r=><span key={r}>{ROLE_LABELS[r]||r}</span>)}</div><div className="dc-counterparty-stats"><div><small>RECEIVED</small><b className="positive">{c.incoming.toLocaleString(undefined,{maximumFractionDigits:2})}</b></div><div><small>PAID</small><b className="negative">{c.outgoing.toLocaleString(undefined,{maximumFractionDigits:2})}</b></div></div><small className="dc-category-list">{c.categories.join(' · ')}</small></article>)}</div>}</>}
         {tab === 'rules' && <><div className="dc-panel-head"><div><div className="dc-section-tag">LEARNING / DECISION HISTORY</div><h2>Classification rules</h2><p>Rules saved from your confirmed decisions are applied to future imports.</p></div><span className="dc-count">{rules.length} RULES</span></div>{!rules.length?<div className="dc-empty"><h3>No saved rules yet</h3><p>In Transactions, adjust a category and role, then choose SAVE RULE. Matching future transactions will reuse that decision.</p><button className="dc-btn secondary" onClick={()=>setTab('transactions')}>OPEN TRANSACTIONS ↗</button></div>:<div className="dc-table-wrap"><table className="dc-ledger"><thead><tr><th>COUNTERPARTY MATCH</th><th>ROLE</th><th>CATEGORY</th><th>LAST UPDATED</th><th></th></tr></thead><tbody>{rules.map(r=><tr key={r.key}><td><b>{r.counterparty}</b><small>Exact normalized name match</small></td><td>{ROLE_LABELS[r.role]||r.role}</td><td>{r.category}</td><td>{new Date(r.updatedAt).toLocaleDateString()}</td><td><button className="dc-mini-action" onClick={()=>setSaved(s=>({...s,rules:s.rules.filter(x=>x.key!==r.key)}))}>DELETE RULE</button></td></tr>)}</tbody></table></div>}</>}
-        {tab === 'manual' && <><div className="dc-panel-head"><div><div className="dc-section-tag">MANUAL ENTRY / LEDGER</div><h2>Add an operation</h2><p>Enter a transaction not present in a source file.</p></div></div><form className="dc-manual-form" onSubmit={addManual}><label>Operation date<input type="date" value={manual.date} onChange={e=>setManual(s=>({...s,date:e.target.value}))} required/></label><label>Direction<select value={manual.direction} onChange={e=>setManual(s=>({...s,direction:e.target.value}))}><option value="expense">Expense / outgoing</option><option value="income">Income / incoming</option></select></label><label>Counterparty<input value={manual.counterparty} onChange={e=>setManual(s=>({...s,counterparty:e.target.value}))} placeholder="Company or person" required/></label><label>Amount<input type="number" step="0.01" min="0.01" value={manual.amount} onChange={e=>setManual(s=>({...s,amount:e.target.value}))} placeholder="0.00" required/></label><label className="wide">Description / payment purpose<input value={manual.description} onChange={e=>setManual(s=>({...s,description:e.target.value}))} placeholder="Invoice, tax, service, transfer…"/></label><label className="wide">Category<select value={manual.category} onChange={e=>setManual(s=>({...s,category:e.target.value}))}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label><div className="dc-manual-foot"><p>Manual entries sync to your workspace when cloud storage is connected; a browser cache is also kept.</p><button className="dc-btn primary" type="submit">＋ ADD OPERATION</button></div></form></>}
+        {tab === 'manual' && <><div className="dc-panel-head"><div><div className="dc-section-tag">MANUAL ENTRY / LEDGER</div><h2>Add an operation</h2><p>Enter a transaction not present in a source file.</p></div></div><form className="dc-manual-form" onSubmit={addManual}><label>Operation date<input type="date" value={manual.date} onChange={e=>setManual(s=>({...s,date:e.target.value}))} required/></label><label>Direction<select value={manual.direction} onChange={e=>setManual(s=>({...s,direction:e.target.value}))}><option value="expense">Expense / outgoing</option><option value="income">Income / incoming</option></select></label><label>Counterparty<input value={manual.counterparty} onChange={e=>setManual(s=>({...s,counterparty:e.target.value}))} placeholder="Company or person" required/></label><label>Amount<input type="number" step="0.01" min="0.01" value={manual.amount} onChange={e=>setManual(s=>({...s,amount:e.target.value}))} placeholder="0.00" required/></label><label>Currency<select value={manual.currency} onChange={e=>setManual(s=>({...s,currency:e.target.value}))} required><option value="">Select currency…</option>{CURRENCY_OPTIONS.map(code=><option key={code} value={code}>{code}</option>)}</select></label><label className="wide">Description / payment purpose<input value={manual.description} onChange={e=>setManual(s=>({...s,description:e.target.value}))} placeholder="Invoice, tax, service, transfer…"/></label><label className="wide">Category<select value={manual.category} onChange={e=>setManual(s=>({...s,category:e.target.value}))}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label><div className="dc-manual-foot"><p>Manual entries sync to your workspace when cloud storage is connected; a browser cache is also kept.</p><button className="dc-btn primary" type="submit">＋ ADD OPERATION</button></div></form></>}
       </div>
     </section>
     <footer className="dc-footer"><span>NIFINANCE SOLUTION / DATA CENTER</span><span>RAW SOURCE → NORMALIZED RECORD → VERIFIED DECISION</span><span>NEON WORKSPACE · NO BANK CONNECTION</span></footer>
-  </main>;
+  </main></>;
 }

@@ -10,15 +10,14 @@ export default async function handler(req,res){
  if(!isWorkspaceId(workspaceId)||!isWorkspaceToken(token))return send(res,401,{error:'A valid workspace credential is required'});
  try{
   const sql=neon(process.env.DATABASE_URL);
-  const w=await sql`SELECT token_hash FROM public.dc_workspaces WHERE workspace_id=${workspaceId}::uuid LIMIT 1`;
+  const w=await sql`SELECT token_hash, payload FROM public.dc_workspaces WHERE workspace_id=${workspaceId}::uuid LIMIT 1`;
   if(!w[0]||!workspaceTokenMatches(w[0].token_hash,token))return send(res,401,{error:'Workspace credential was not accepted'});
-  const [deals,contacts,tasks,findings,activities,financialRows]=await Promise.all([
+  const [deals,contacts,tasks,findings,activities]=await Promise.all([
    sql`SELECT stage,currency,COUNT(*)::int AS count,COALESCE(SUM(amount),0)::numeric AS amount,COALESCE(SUM(amount*probability/100),0)::numeric AS weighted_amount FROM public.bh_deals WHERE workspace_id=${workspaceId}::uuid GROUP BY stage,currency`,
    sql`SELECT kind,status,COUNT(*)::int AS count FROM public.bh_contacts WHERE workspace_id=${workspaceId}::uuid GROUP BY kind,status`,
    sql`SELECT status,priority,COUNT(*)::int AS count FROM public.bh_tasks WHERE workspace_id=${workspaceId}::uuid GROUP BY status,priority`,
    sql`SELECT finding_type,title,summary,severity,confidence,evidence,assumptions,proposed_action,created_at FROM public.bh_core_findings WHERE workspace_id=${workspaceId}::uuid AND status='open' ORDER BY created_at DESC LIMIT 15`,
-   sql`SELECT activity_type,COUNT(*)::int AS count FROM public.bh_activities WHERE workspace_id=${workspaceId}::uuid AND occurred_at>NOW()-INTERVAL '30 days' GROUP BY activity_type`,
-   sql`SELECT amount,transaction_date AS date,currency,category_name AS category,counterparty_name AS counterparty,description,status,source_data->>'basis' AS "basis",source_data->>'accountingBasis' AS "accountingBasis",source_data->>'sourceBasis' AS "sourceBasis",source_data->>'sourceType' AS "sourceType" FROM public.dc_transactions WHERE workspace_id=${workspaceId}::uuid ORDER BY transaction_date DESC NULLS LAST,updated_at DESC LIMIT 5000`
+   sql`SELECT activity_type,COUNT(*)::int AS count FROM public.bh_activities WHERE workspace_id=${workspaceId}::uuid AND occurred_at>NOW()-INTERVAL '30 days' GROUP BY activity_type`
   ]);
   const communication=await sql`SELECT COUNT(DISTINCT c.id)::int AS channels,COUNT(DISTINCT m.id)::int AS messages,COUNT(DISTINCT m.id) FILTER(WHERE m.created_at>NOW()-INTERVAL '30 days')::int AS messages_30d FROM public.bh_chat_channels c LEFT JOIN public.bh_chat_messages m ON m.channel_id=c.id AND m.workspace_id=c.workspace_id AND m.deleted_at IS NULL WHERE c.workspace_id=${workspaceId}::uuid AND c.archived_at IS NULL`;
   const linkedTasks=await sql`SELECT COUNT(*)::int AS count FROM public.bh_tasks WHERE workspace_id=${workspaceId}::uuid AND linked_object_id IS NOT NULL AND status NOT IN ('done','cancelled')`;
@@ -30,8 +29,9 @@ export default async function handler(req,res){
   const pipeline={activeDealCount:activeDeals.reduce((s,d)=>s+Number(d.count),0),activePipelineAmount:pipelineSingleCurrency?(pipelineByCurrency[0]?.amount||0):null,weightedPipelineAmount:pipelineSingleCurrency?(pipelineByCurrency[0]?.weightedAmount||0):null,byCurrency:pipelineByCurrency,byStage:deals};
   const taskSummary={open:tasks.filter(t=>!['done','cancelled'].includes(t.status)).reduce((s,t)=>s+Number(t.count),0),blocked:tasks.filter(t=>t.status==='blocked').reduce((s,t)=>s+Number(t.count),0),urgent:tasks.filter(t=>t.priority==='urgent'&&!['done','cancelled'].includes(t.status)).reduce((s,t)=>s+Number(t.count),0),byStatusAndPriority:tasks};
   const contactSummary={total:contacts.reduce((s,c)=>s+Number(c.count),0),leads:contacts.filter(c=>c.kind==='lead').reduce((s,c)=>s+Number(c.count),0),byKindAndStatus:contacts};
-  const finance=summarizeFinance(financialRows);
-  const snapshot={generatedAt:new Date().toISOString(),period:'current snapshot; activities and chat counts cover last 30 days; finance includes up to 5000 latest normalized transactions',finance,pipeline,contacts:contactSummary,tasks:{...taskSummary,linkedToBusinessObjects:Number(linkedTasks[0]?.count||0)},communications:{activeChannels:Number(communication[0]?.channels||0),messagesTotal:Number(communication[0]?.messages||0),messagesLast30Days:Number(communication[0]?.messages_30d||0),messageBodiesIncluded:false},activitiesLast30Days:activities,openFindings:findings};
+  const financeTransactions=Array.isArray(w[0].payload?.transactions)?w[0].payload.transactions:[];
+  const finance=summarizeFinance(financeTransactions);
+  const snapshot={generatedAt:new Date().toISOString(),period:'current snapshot; activities and chat counts cover last 30 days; finance includes all transactions in the workspace payload',finance,pipeline,contacts:contactSummary,tasks:{...taskSummary,linkedToBusinessObjects:Number(linkedTasks[0]?.count||0)},communications:{activeChannels:Number(communication[0]?.channels||0),messagesTotal:Number(communication[0]?.messages||0),messagesLast30Days:Number(communication[0]?.messages_30d||0),messageBodiesIncluded:false},activitiesLast30Days:activities,openFindings:findings};
   const apiKey=process.env.OPENROUTER_API_KEY;
   if(!apiKey)return send(res,200,{snapshot,briefing:null,mode:'deterministic',note:'Core snapshot is ready. Add OPENROUTER_API_KEY to generate an AI explanation; metrics are calculated deterministically.'});
   const response=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json','HTTP-Referer':'https://nifinance.space','X-Title':'NIFINANCE Universe Core Briefing'},body:JSON.stringify({
