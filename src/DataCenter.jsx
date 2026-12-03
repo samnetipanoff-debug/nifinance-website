@@ -743,7 +743,8 @@ export default function DataCenter() {
   const addManual = e => {
     e.preventDefault();
     const amount = Math.abs(parseAmount(manual.amount)) * (manual.direction === 'income' ? 1 : -1);
-    if (!manual.currency) { setError('Select the transaction currency before adding it.'); return; }\n    const row = classify({ ...manual, id: 'manual-' + Date.now(), amount, currency: manual.currency, source: 'Manual entry', sourceType: 'other', accountingBasis: 'unknown', reference: '', original: [], direction: manual.direction }, rules);
+    if (!manual.currency) { setError('Select the transaction currency before adding it.'); return; }
+    const row = classify({ ...manual, id: 'manual-' + Date.now(), amount, currency: manual.currency, source: 'Manual entry', sourceType: 'other', accountingBasis: 'unknown', reference: '', original: [], direction: manual.direction }, rules);
     setTransactions(old => [...old, { ...row, category: manual.category, status: manual.category === 'Needs review' ? 'review' : 'classified', confidence: 'Confirmed' }]);
     setManual(v => ({ ...v, counterparty: '', description: '', amount: '' }));
     setTab('transactions');
