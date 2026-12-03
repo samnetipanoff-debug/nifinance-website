@@ -225,7 +225,7 @@ function inferDocumentCurrency(rawText, rows, currencyIndex) {
     ['PLN', /\bPLN\b|zł/gi], ['TRY', /\bTRY\b|₺/gi]
   ];
   const scores = markers.map(([code, re]) => [code, [...text.matchAll(re)].length]).filter(([,score])=>score>0).sort((a,b)=>b[1]-a[1]);
-  if (scores.length && scores[0][1] >= 2 && (!scores[1] || scores[0][1] >= scores[1][1] * 2)) {
+  if (scores.length === 1 && scores[0][1] >= 2) {
     return { currency: scores[0][0], reason: 'Currency symbols or codes repeated in the source document', confidence: 'high' };
   }
   const hints = [];
@@ -235,13 +235,13 @@ function inferDocumentCurrency(rawText, rows, currencyIndex) {
   if (/dinars?|dinara|dinari|uplatnica|isplata|priliv|odliv|duguje|potražuje/i.test(normalized)) hints.push('Serbian-language transaction terminology');
   if (/рубл|поступлен|списан|платежн|контрагент|назначени|дебет|кредит/i.test(normalized)) hints.push('Russian-language transaction terminology');
   if (/invoice|vat|iban|sepa|swift/i.test(normalized)) hints.push('International accounting/payment terminology');
-  const russianBankContext = /инн|кпп|расчетный счет|расчётный счёт|выписка по счету|назначение платежа|\\bRU[0-9]{2}/i.test(text);
-  const serbianBankContext = /narodna banka|platni promet|izvod računa|izvod racuna|promet po računu|\\bRS[0-9]{2}/i.test(text);
+  const russianBankContext = /инн|кпп|расчетный счет|расчётный счёт|выписка по счету|назначение платежа|\bRU[0-9]{2}/i.test(text);
+  const serbianBankContext = /narodna banka|platni promet|izvod računa|izvod racuna|promet po računu|\bRS[0-9]{2}/i.test(text);
   const russianLanguage = /поступлен|списан|платежн|контрагент|назначени|дебет|кредит/i.test(normalized);
   const serbianLanguage = /dinars?|dinara|dinari|uplatnica|isplata|priliv|odliv|duguje|potražuje/i.test(normalized);
   if (russianBankContext && russianLanguage && !serbianBankContext) return { currency: 'RUB', reason: 'Russian banking identifiers and Russian-language statement fields', confidence: 'high' };
   if (serbianBankContext && serbianLanguage && !russianBankContext) return { currency: 'RSD', reason: 'Serbian bank/account identifiers and Serbian-language statement fields', confidence: 'high' };
-  if (/\\bIBAN\\b/i.test(text) && /\\bSEPA\\b/i.test(text) && !serbianBankContext && !russianBankContext) return { currency: 'EUR', reason: 'SEPA payment context and European account details; verify against the source currency field', confidence: 'suggested' };
+  if (/\bIBAN\b/i.test(text) && /\bSEPA\b/i.test(text) && !serbianBankContext && !russianBankContext) return { currency: '', reason: 'SEPA payment context and European account details suggest EUR, but do not prove the transaction currency', confidence: 'suggested' };
   return { currency: '', reason: hints.length ? hints.join('; ') + ' — insufficient to confirm a currency' : 'No reliable currency marker found', confidence: 'uncertain' };
 }
 
