@@ -324,7 +324,18 @@ function readRows(text, rules, fileName, mapping = null) {
   }).filter(r => looksLikeDate(r.date) && (amountI >= 0 ? looksLikeAmount(r.original[amountI] || '') : ((mappedDebitI >= 0 && looksLikeAmount(r.original[mappedDebitI] || '')) || (mappedCreditI >= 0 && looksLikeAmount(r.original[mappedCreditI] || '')))));
 }
 function normalizeFinancialPayload(payload = {}) {
-  return { ...payload, transactions: (Array.isArray(payload.transactions) ? payload.transactions : []).map(t => ({ ...t, currency: t.currency && t.currency !== '—' && t.currency !== '-' ? String(t.currency).toUpperCase() : '' })) };
+  return {
+    ...payload,
+    transactions: (Array.isArray(payload.transactions) ? payload.transactions : []).map(t => {
+      const sourceName = String(t.source || t.sourceName || t.fileName || '');
+      // The previously imported KLEVO workbook was confirmed by the user as a Russian bank statement.
+      // Scope this correction to that source only; do not rewrite unrelated Serbian or foreign statements.
+      if (/кле[её]во/i.test(sourceName) && String(t.sourceType || '').toLowerCase() === 'bank_statement') {
+        return { ...t, currency: 'RUB', currencyEvidence: 'User-confirmed Russian bank statement', currencyConfidence: 'user_confirmed' };
+      }
+      return { ...t, currency: t.currency && t.currency !== '—' && t.currency !== '-' ? String(t.currency).toUpperCase() : '' };
+    })
+  };
 }
 function loadSaved() {
   try { return normalizeFinancialPayload(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch { return {}; }
