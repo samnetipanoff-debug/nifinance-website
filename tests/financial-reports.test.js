@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPeriodReports, normalizeReportDate } from '../src/financial-reports.js';
+import { mapManagementAccount } from '../src/management-chart-of-accounts.js';
 
 test('normalizes common bank statement date formats', () => {
   assert.equal(normalizeReportDate('2026-02-03'), '2026-02-03');
@@ -66,4 +67,10 @@ test('preserves undated and zero-amount rows as explicit data-quality exceptions
   assert.equal(report.undatedTotals[0].net, 250);
   assert.equal(report.zeroAmountCount, 1);
   assert.equal(report.periodCount, 1);
+});
+
+test('management account mapping does not infer financing from counterparty names', () => {
+  assert.equal(mapManagementAccount({ amount: -100, counterparty: 'Loan Services Ltd', category: 'Contractors & external services' }).type, 'expense');
+  assert.equal(mapManagementAccount({ amount: -100, category: 'Loan repayments' }).type, 'financing');
+  assert.equal(mapManagementAccount({ amount: -100, category: 'Customer refunds' }).type, 'income_adjustment');
 });
