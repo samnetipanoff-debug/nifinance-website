@@ -56,10 +56,10 @@ export function buildPeriodReports(transactions=[],period={}) {
   const expenses=rows.reduce((s,x)=>s+x.expenses,0);
   const operatingExpenses=expenses-costOfSales-financeCosts-tax;
   const grossProfit=income-costOfSales, ebitda=grossProfit-operatingExpenses, ebit=ebitda;
-  return {currency,income,costOfSales,grossProfit,operatingExpenses,ebitda,da:0,ebit,financeCosts,tax,netIncome:ebit-financeCosts-tax};
+  const netIncome=ebit-financeCosts-tax; return {currency,income,costOfSales,grossProfit,operatingExpenses,ebitda,da:0,ebit,financeCosts,tax,netIncome,result:netIncome};
  });
  const cashFlowRows=[...cfMap.values()].sort((a,b)=>a.currency.localeCompare(b.currency)||a.activity.localeCompare(b.activity));
- const cashFlowTotals=currencies.map(currency=>{const rows=cashFlowRows.filter(x=>x.currency===currency);return {currency,inflows:rows.reduce((s,x)=>s+x.inflows,0),outflows:rows.reduce((s,x)=>s+x.outflows,0),net:rows.filter(x=>x.activity!=='transfers').reduce((s,x)=>s+x.net,0),operating:rows.filter(x=>x.activity==='operating').reduce((s,x)=>s+x.net,0),investing:rows.filter(x=>x.activity==='investing').reduce((s,x)=>s+x.net,0),financing:rows.filter(x=>x.activity==='financing').reduce((s,x)=>s+x.net,0),transfers:rows.filter(x=>x.activity==='transfers').reduce((s,x)=>s+x.net,0)};});
+ const cashFlowTotals=currencies.map(currency=>{const rows=cashFlowRows.filter(x=>x.currency===currency);return {currency,count:rows.reduce((s,x)=>s+x.count,0),inflows:rows.reduce((s,x)=>s+x.inflows,0),outflows:rows.reduce((s,x)=>s+x.outflows,0),grossNet:rows.reduce((s,x)=>s+x.net,0),net:rows.filter(x=>x.activity!=='transfers').reduce((s,x)=>s+x.net,0),operating:rows.filter(x=>x.activity==='operating').reduce((s,x)=>s+x.net,0),investing:rows.filter(x=>x.activity==='investing').reduce((s,x)=>s+x.net,0),financing:rows.filter(x=>x.activity==='financing').reduce((s,x)=>s+x.net,0),transfers:rows.filter(x=>x.activity==='transfers').reduce((s,x)=>s+x.net,0)};});
 
  const latestBalances=new Map();
  for(const t of beforeEnd){const raw=t.accountBalance??t.runningBalance??t.balanceAfter??t.closingBalance;if(raw===null||raw===undefined||String(raw).trim()==='')continue;const balance=Number(raw);if(!Number.isFinite(balance))continue;const account=String(t.bankAccount||t.account||t.accountNumber||'Банковский счёт').trim(),currency=currencyOf(t),date=dateOf(t),key=account+'|'+currency,old=latestBalances.get(key);if(!old||date>=old.date)latestBalances.set(key,{account,currency,date,balance});}
@@ -73,5 +73,5 @@ export function buildPeriodReports(transactions=[],period={}) {
  const undatedRows=bank.filter(t=>!dateOf(t));
  const undatedTotals=currencies.map(currency=>{const rows=undatedRows.filter(t=>currencyOf(t)===currency);return {currency,count:rows.length,net:rows.reduce((sum,t)=>sum+amountOf(t),0)};});
  const unclassified=periodRows.filter(t=>laneOf(t).confidence==='fallback');
- return {from,to,periodCount:periodRows.length,currencies,pnlRows,pnlTotals,cashFlowRows,cashFlowTotals,cashRows,balanceKnown,balanceSections,balanceAsOf:to||dates.at(-1)||'',fallbackCount,unclassifiedCount:unclassified.length,pnlIncludedCount,noDateCount:undatedRows.length,undatedRows,undatedTotals,accountChart:MANAGEMENT_CHART};
+ return {from,to,periodCount:periodRows.length,currencies,pnlRows,pnlTotals,cashFlowRows,cashFlowTotals,cashRows,balanceKnown,balanceAvailable:balanceKnown,balanceSections,balanceByCurrency,balanceAsOf:to||dates.at(-1)||'',fallbackCount,unclassifiedCount:unclassified.length,pnlIncludedCount,noDateCount:undatedRows.length,undatedRows,undatedTotals,accountChart:MANAGEMENT_CHART};
 }
