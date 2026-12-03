@@ -34,7 +34,7 @@ export function mapManagementAccount(transaction = {}) {
   const text = textOf(transaction);
   const category = String(transaction.category || '').toLowerCase();
   if (/internal transfer|own account|между своими счетами|внутренн.*перевод|собственный сч[её]т/.test(text)) return { code:'1000', name:'Внутреннее перемещение денежных средств', type:'transfer', confidence:'rule' };
-  if (/loan proceeds|loan received|займ получ|кредит получ|поступление кредита/.test(text)) return { code:'2300', name:'Получение займа / кредита', type:'financing', confidence:'rule' };
+  if (/loan proceeds|loan received|loan repayments|loans issued|займ получ|кредит получ|поступление кредита|погашение займа/.test(text)) return { code:'2300', name:'Получение займа / кредита', type:'financing', confidence:'rule' };
   if (/loan principal|principal repayment|погашение основного долга|тело кредита/.test(text)) return { code:'2300', name:'Погашение тела займа', type:'financing', confidence:'rule' };
   if (/owner contribution|owner withdrawal|capital contribution|вклад собственник|взнос собственник|изъятие собственник|дивиденд/.test(text)) return { code:'3000', name:'Операции с капиталом', type:'financing', confidence:'rule' };
   if (/investment|purchase.*asset|оборудован|основн.*средств|инвестици/.test(text)) return { code:'1500', name:'Инвестиции / основные средства', type:'investing', confidence:'suggested' };
