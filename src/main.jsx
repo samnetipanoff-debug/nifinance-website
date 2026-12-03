@@ -230,13 +230,20 @@ function App() {
     <div className="grain" aria-hidden="true" />
     <header className="nav">
       <a className="brand" href="#top" aria-label="NIFINANCE SOLUTION home"><span className="brand-mark"><i /><i /><i /></span><span>NIFINANCE<span className="brand-light"> SOLUTION</span></span></a>
-      <nav className={menuOpen ? 'nav-links open' : 'nav-links'}>
+      <button className="menu-toggle" type="button" onClick={() => setMenuOpen(!menuOpen)} aria-label="Open navigation menu" aria-expanded={menuOpen}>
+        <span className="menu-label">MENU</span><span className="menu-icon"><i /><i /></span>
+      </button>
+      <nav className={menuOpen ? 'nav-links open' : 'nav-links'} aria-label="Main navigation">
         <a href="#approach" onClick={() => setMenuOpen(false)}>Approach</a>
         <a href="#capabilities" onClick={() => setMenuOpen(false)}>Capabilities</a>
         <a href="#perspective" onClick={() => setMenuOpen(false)}>Perspective</a>
+        <a href="#contact" onClick={() => setMenuOpen(false)}>Start a conversation <span>↗︎</span></a>
+        <div className="nav-menu-divider" />
+        <a href="/universe-core">Universe Core <span>↗︎</span></a>
+        <a href="/data-center">Data Center <span>↗︎</span></a>
+        <a href="/business-hub">Business Hub <span>↗︎</span></a>
+        <a href="/universe-4">Universe 4 <span>↗︎</span></a>
       </nav>
-      <a className="nav-cta" href="#contact">Start a conversation <span>↗︎</span></a>
-      <button className="menu-toggle" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation"><span /><span /></button>
     </header>
 
     <section className="hero" id="top">
