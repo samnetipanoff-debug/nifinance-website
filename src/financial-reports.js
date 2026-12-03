@@ -50,13 +50,13 @@ export function buildPeriodReports(transactions=[],period={}) {
  const pnlTotals=currencies.map(currency=>{
   const rows=pnlRows.filter(x=>x.currency===currency);
   const income=rows.reduce((s,x)=>s+x.income,0);
-  const costOfSales=rows.filter(x=>x.code==='5000').reduce((s,x)=>s+x.expenses,0);
-  const financeCosts=rows.filter(x=>x.code==='8000').reduce((s,x)=>s+x.expenses,0);
-  const tax=rows.filter(x=>x.code==='9000').reduce((s,x)=>s+x.expenses,0);
+  const costRows=rows.filter(x=>x.code==='5000'); const costOfSales=costRows.length?costRows.reduce((s,x)=>s+x.expenses,0):null;
+  const financeRows=rows.filter(x=>x.code==='8000'); const financeCosts=financeRows.length?financeRows.reduce((s,x)=>s+x.expenses,0):null;
+  const taxRows=rows.filter(x=>x.code==='9000'); const tax=taxRows.length?taxRows.reduce((s,x)=>s+x.expenses,0):null;
   const expenses=rows.reduce((s,x)=>s+x.expenses,0);
-  const operatingExpenses=expenses-costOfSales-financeCosts-tax;
-  const grossProfit=income-costOfSales, ebitda=grossProfit-operatingExpenses, ebit=ebitda;
-  const netIncome=ebit-financeCosts-tax; return {currency,income,costOfSales,grossProfit,operatingExpenses,ebitda,da:0,ebit,financeCosts,tax,netIncome,result:netIncome};
+  const operatingExpenses=expenses-(costOfSales??0)-(financeCosts??0)-(tax??0);
+  const grossProfit=income-(costOfSales??0), ebitda=grossProfit-operatingExpenses, ebit=ebitda;
+  const netIncome=ebit-(financeCosts??0)-(tax??0); return {currency,income,costOfSales,grossProfit,operatingExpenses,ebitda,da:null,ebit,financeCosts,tax,netIncome,result:netIncome};
  });
  const cashFlowDetails=[...cfDetailMap.values()].sort((a,b)=>a.currency.localeCompare(b.currency)||a.activity.localeCompare(b.activity)||a.code.localeCompare(b.code));
  const cfSummary=new Map();
