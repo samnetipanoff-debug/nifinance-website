@@ -56,3 +56,14 @@ test('reports actual source balances only and never fabricates a balance from ne
   assert.equal(withBalance.balanceAvailable, true);
   assert.equal(withBalance.balanceByCurrency[0].amount, 1400);
 });
+
+test('preserves undated and zero-amount rows as explicit data-quality exceptions', () => {
+  const report = buildPeriodReports([
+    { date: '', amount: 250, currency: 'RUB', sourceType: 'bank_statement', category: 'Unclassified income (provisional)' },
+    { date: '2026-04-02', amount: 0, currency: 'RUB', sourceType: 'bank_statement', category: 'Unclassified expense (provisional)' }
+  ]);
+  assert.equal(report.noDateCount, 1);
+  assert.equal(report.undatedTotals[0].net, 250);
+  assert.equal(report.zeroAmountCount, 1);
+  assert.equal(report.periodCount, 1);
+});
