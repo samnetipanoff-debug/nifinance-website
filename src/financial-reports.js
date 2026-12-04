@@ -34,7 +34,7 @@ export function buildPeriodReports(transactions=[],period={}) {
   const map=laneOf(t), amount=amountOf(t), currency=currencyOf(t);
   if(!dateOf(t))noDateCount++;
   if(map.confidence==='fallback')fallbackCount++;
-  if(!isTransfer(t)&&!isFinancing(t)&&!isInvesting(t)&&amount!==0){
+  if(!isTransfer(t)&&!isFinancing(t)&&map.type!=='investing'&&map.type!=='non_pnl'&&amount!==0){
    const key=currency+'|'+map.code;
    const item=pnlMap.get(key)||{currency,code:map.code,name:map.name,type:map.type,income:0,expenses:0,count:0,provisional:map.confidence==='fallback'};
    item.count++; if(map.type==='income_adjustment')item.income+=amount; else if(amount>0)item.income+=amount; else item.expenses+=Math.abs(amount);
@@ -45,6 +45,22 @@ export function buildPeriodReports(transactions=[],period={}) {
   const cf=cfDetailMap.get(key)||{currency,activity,code:map.code,name:map.name,inflows:0,outflows:0,net:0,count:0,provisional:false};
   cf.count++;if(amount>0)cf.inflows+=amount;else cf.outflows+=Math.abs(amount);cf.net+=amount;
   cf.provisional=cf.provisional||map.confidence==='fallback';cfDetailMap.set(key,cf);
+ }
+ const intercompanyRentEliminations={};
+ const intercompanyRentIncome=new Map(), intercompanyRentExpense=new Map();
+ for(const t of periodRows){
+  const op=String(t.operationType||'').trim().toLowerCase(), description=String(t.description||'').toLowerCase(), party=String(t.counterparty||'').toLowerCase(), currency=currencyOf(t);
+  if(op==='оплата от покупателя'&&/аренд/.test(description)&&/александр/.test(party)) intercompanyRentIncome.set(currency,(intercompanyRentIncome.get(currency)||0)+Math.max(0,amountOf(t)));
+  if(op==='оплата поставщику'&&/аренд/.test(description)&&/москал/.test(party)) intercompanyRentExpense.set(currency,(intercompanyRentExpense.get(currency)||0)+Math.abs(Math.min(0,amountOf(t))));
+ }
+ for(const currency of currencies){
+  const eliminated=Math.min(intercompanyRentIncome.get(currency)||0,intercompanyRentExpense.get(currency)||0);
+  if(eliminated>0){
+   const incomeItem=pnlMap.get(currency+'|4100'), expenseItem=pnlMap.get(currency+'|6100');
+   if(incomeItem) incomeItem.income=Math.max(0,incomeItem.income-eliminated);
+   if(expenseItem) expenseItem.expenses=Math.max(0,expenseItem.expenses-eliminated);
+   intercompanyRentEliminations[currency]=eliminated;
+  }
  }
  const pnlRows=[...pnlMap.values()].sort((a,b)=>a.currency.localeCompare(b.currency)||a.code.localeCompare(b.code));
  const pnlTotals=currencies.map(currency=>{
@@ -76,5 +92,5 @@ export function buildPeriodReports(transactions=[],period={}) {
  const undatedRows=bank.filter(t=>!dateOf(t));
  const undatedCurrencies=[...new Set(undatedRows.map(currencyOf))].sort(); const undatedTotals=undatedCurrencies.map(currency=>{const rows=undatedRows.filter(t=>currencyOf(t)===currency);return {currency,count:rows.length,net:rows.reduce((sum,t)=>sum+amountOf(t),0)};});
  const unclassified=periodRows.filter(t=>laneOf(t).confidence==='fallback');
- return {from,to,periodCount:periodRows.length,currencies,pnlRows,pnlTotals,cashFlowRows,cashFlowDetails,cashFlowTotals,cashRows,balanceKnown,balanceAvailable:balanceKnown,balanceSections,balanceByCurrency,balanceAsOf:cashRows.map(x=>x.date).sort().at(-1)||to||dates.at(-1)||'',fallbackCount,unclassifiedCount:unclassified.length,pnlIncludedCount,excludedNonOperatingCount:periodRows.filter(t=>isTransfer(t)||isFinancing(t)||isInvesting(t)).length,noDateCount:undatedRows.length,zeroAmountCount:periodRows.filter(t=>amountOf(t)===0).length,undatedRows,undatedTotals,accountChart:[...LEGACY_KBS_ACCOUNTS,...MANAGEMENT_CHART]};
+ return {from,to,periodCount:periodRows.length,currencies,pnlRows,pnlTotals,intercompanyRentEliminations,cashFlowRows,cashFlowDetails,cashFlowTotals,cashRows,balanceKnown,balanceAvailable:balanceKnown,balanceSections,balanceByCurrency,balanceAsOf:cashRows.map(x=>x.date).sort().at(-1)||to||dates.at(-1)||'',fallbackCount,unclassifiedCount:unclassified.length,pnlIncludedCount,excludedNonOperatingCount:periodRows.filter(t=>isTransfer(t)||isFinancing(t)||isInvesting(t)).length,noDateCount:undatedRows.length,zeroAmountCount:periodRows.filter(t=>amountOf(t)===0).length,undatedRows,undatedTotals,accountChart:[...LEGACY_KBS_ACCOUNTS,...MANAGEMENT_CHART]};
 }
