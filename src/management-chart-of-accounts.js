@@ -23,6 +23,7 @@ export const MANAGEMENT_CHART = [
   { code:'6600', name:'Taxes and statutory charges', type:'expense', group:'Operating expenses', report:'pnl', keywords:['tax','налог','взнос','ндс','страхов'] },
   { code:'6700', name:'Transport and travel', type:'expense', group:'Operating expenses', report:'pnl', keywords:['travel','transport','транспорт','командир','топлив','бензин','гсм'] },
   { code:'6800', name:'Other operating expenses', type:'expense', group:'Operating expenses', report:'pnl', keywords:['other expenses','other expense','прочие расходы','прочие операционные','office','supplies','офис','канцеляр'] },
+  { code:'6900', name:'Franchise fees and royalties', type:'expense', group:'Operating expenses', report:'pnl', keywords:['royalty','franchise','роялти','паушальн','коммерческ концесс'] },
   { code:'7000', name:'Depreciation', type:'expense', group:'Depreciation', report:'pnl' },
   { code:'8000', name:'Interest and finance costs', type:'expense', group:'Finance costs', report:'pnl', keywords:['interest','процент'] },
   { code:'9000', name:'Income tax', type:'expense', group:'Income tax', report:'pnl' },
@@ -30,8 +31,63 @@ export const MANAGEMENT_CHART = [
 ];
 
 const textOf = t => [t.category,t.description,t.operationType,t.kbsCode,t.accountCode].filter(Boolean).join(' ').toLowerCase();
+const operationOf = t => String(t.operationType || t.operation_type || '').trim().toLowerCase();
+const descriptionOf = t => String(t.description || t.paymentPurpose || t.purpose || '').trim().toLowerCase();
+const result = (code,name,type,activity='operating',confidence='rule') => ({code,name,type,activity,confidence});
+
+function classifySupplierPayment(t) {
+  const text = [descriptionOf(t),String(t.counterparty||'').toLowerCase(),String(t.category||'').toLowerCase()].join(' ');
+  if (/продукт|питан|мяс|рыб|морепродукт|алкогол|вино|пив[оа]|напит|кофе|чай|сироп|овощ|фрукт|сыр\b|молоч|хлеб|бакале|кревет|лосос|мидии|барабул|имбир|масл[оа]|сахар|кондитер|десерт|сок\b/.test(text))
+    return result('5000','Cost of sales','expense','operating','suggested');
+  if (/роялти|паушальн|коммерческ.{0,20}концесс|франшиз/.test(text))
+    return result('6900','Franchise fees and royalties','expense','operating','suggested');
+  if (/строитель|строймат|оборудован|мебел|стул|стол|кухн|вентиляц|кондиц|светильник|электромат|конструкц|потол|дизайн.проект|земельн|недвижим|купли.продажи|навес|окн|двер|плитк|керамогранит|монтаж|интерьер|капитальн|сантех|обшив|каркас|смр|отделоч|забор|поликарбонат|алюминиев|композит|экран|вывеск|озеленен|ковр|кашпо|декор|аквакомплекс|винный шкаф|посуд|тарел|скатерт|текстиль|пекарн|печь|холодиль|морозиль|система охлажд|сигнализац|пожарн|огнезащ|система безопас|освещени|профил|инженерн|материал|договор подряда|предоплат.{0,30}договор|аванс.{0,30}договор|производств.{0,30}монтаж|выполнен.{0,30}работ|общестрой|архитектурн|изделия из дерева|винный шкаф|система охлаждения/.test(text))
+    return result('1500','Capital expenditure / fixed assets','investing','investing','suggested');
+  if (/аренд|коммунал|электроэнерг|водоснабж|газоснабж|тко|вывоз отход|связь|интернет|прачеч|стирк|уборк|охрана/.test(text))
+    return result('6100','Rent and utilities','expense','operating','suggested');
+  if (/реклам|маркет|smm|продвиж|headhunter|таргет|пост|рейтинг/.test(text))
+    return result('6200','Marketing and advertising','expense','operating','suggested');
+  if (/лицензи|программ|облачн|iiko|сайт|хостинг|подписк/.test(text))
+    return result('6400','IT and subscriptions','expense','operating','suggested');
+  if (/доставк|перевоз|транспорт|топлив|бензин|гсм|такси|курьер|авиабилет|командиров|проживан/.test(text))
+    return result('6700','Transport and travel','expense','operating','suggested');
+  if (/канцеляр|хозтовар|бумаг|картридж|офис|почтов|периодик|салфет|пакет/.test(text))
+    return result('6800','Office and operating supplies','expense','operating','suggested');
+  if (/услуг|консультац|юридическ|бухгалтер|аудит|нотари|проектн|разработк|обслуживан|работы по договор/.test(text))
+    return result('6300','Professional and contractor services','expense','operating','suggested');
+  return null;
+}
+
 export function mapManagementAccount(transaction = {}) {
   const text = textOf(transaction);
+  const operation = operationOf(transaction);
+  const description = descriptionOf(transaction);
+  // Bank operation type is stronger evidence than an imported or manually assigned account code.
+  // This prevents loans, owner movements, deposits and internal transfers from becoming P&L revenue/expense.
+  if (operation.includes('поступление по платежным картам')) return result('4000','Sales revenue','income');
+  if (operation === 'оплата от покупателя') {
+    if (/аренд/.test(description)) return result('4100','Rental and other operating income','income');
+    return result('4000','Sales revenue','income');
+  }
+  if (operation === 'возврат покупателю') return result('4000','Customer refunds and revenue adjustments','income_adjustment');
+  if (operation === 'возврат от поставщика') return result('9900','Supplier refunds — excluded pending source matching','non_pnl','operating','suggested');
+  if (operation === 'оплата поставщику') return classifySupplierPayment(transaction) || result('9900','Unclassified supplier payment — provisional','expense','operating','fallback');
+  if (/перечисление заработной платы/.test(operation)) return result('6000','Payroll expenses','expense');
+  if (operation === 'выплаты самозанятым по реестру') return result('6300','Self-employed and contractor expenses','expense');
+  if (operation === 'комиссия банка') return result('6500','Bank fees','expense');
+  if (operation === 'уплата налога') return result('6600','Taxes and statutory charges','expense');
+  if (operation === 'получение займа от контрагента' || operation === 'получение кредита в банке' || operation === 'возврат займа контрагенту')
+    return result('2300','Loans and borrowings','financing','financing');
+  if (operation === 'выдача займа контрагенту') return result('1100','Loans issued / receivable','investing','investing');
+  if (operation === 'взнос в уставный капитал' || operation === 'личные средства предпринимателя')
+    return result('3000','Owner contributions and withdrawals','financing','financing');
+  if (operation === 'перевод на другой счет организации' || operation === 'перевод с другого счета' || operation === 'инкассация')
+    return result('1000','Internal cash movement','transfer','transfers');
+  if (operation === 'депозит') return result('1300','Deposits and other financial placements','investing','investing');
+  if (operation === 'перечисление подотчетному лицу' || operation === 'возврат от подотчетного лица')
+    return result('1300','Employee advances / accountable funds','non_pnl','operating');
+  if (operation === 'прочее поступление') return result('4100','Other operating and financial income','income','operating','suggested');
+
   const explicitCode = String(transaction.kbsCode ?? transaction.accountCode ?? transaction.code ?? '').trim();
   const inferredCode = explicitCode || (String(transaction.category||'').trim().match(/^(?:KBS[- ]?)?(\d{3,4})\b/i)?.[1] || '');
   const explicit = LEGACY_KBS_ACCOUNTS.find(a => a.code === inferredCode);
@@ -39,17 +95,15 @@ export function mapManagementAccount(transaction = {}) {
   const categoryText = String(transaction.category || '').trim().toLowerCase();
   const byLegacyName = LEGACY_KBS_ACCOUNTS.find(a => categoryText === a.name.toLowerCase());
   if (byLegacyName) return { code:byLegacyName.code, name:byLegacyName.name, type:byLegacyName.type, activity:byLegacyName.activity, confidence:'rule' };
-  const category = String(transaction.category || '').toLowerCase();
-  if (/internal transfer|own account|между своими счетами|внутренн.*перевод|собственный сч[её]т/.test(text)) return { code:'1000', name:'Internal cash transfer', type:'transfer', confidence:'rule' };
-  if (/loan proceeds|loan received|loans received|loan repayments|loans issued|займ получ|кредит получ|поступление кредита|погашение займа/.test(text)) return { code:'2300', name:'Loan / credit proceeds', type:'financing', confidence:'rule' };
-  if (/loan principal|principal repayment|погашение основного долга|тело кредита/.test(text)) return { code:'2300', name:'Loan principal repayment', type:'financing', confidence:'rule' };
-  if (/owner contribution|owner withdrawal|capital contribution|вклад собственник|взнос собственник|изъятие собственник|дивиденд/.test(text)) return { code:'3000', name:'Equity transactions', type:'financing', confidence:'rule' };
-  if (/investment|purchase.*asset|оборудован|основн.*средств|инвестици/.test(text)) return { code:'1500', name:'Investments / fixed assets', type:'investing', confidence:'suggested' };
-  if (/refund|возврат|сторно/.test(text) || category.includes('refund')) return { code:'4000', name:'Refunds and revenue adjustments', type:'income_adjustment', confidence:'suggested' };
+  if (/internal transfer|own account|между своими счетами|внутренн.*перевод|собственный сч[её]т|перевод на другой счет|перевод с другого счета/.test(text)) return result('1000','Internal cash transfer','transfer','transfers');
+  if (/loan proceeds|loan received|loans received|loan repayments|loan principal|principal repayment|займ получ|кредит получ|поступление кредита|погашение займа|возврат займа|тело кредита/.test(text)) return result('2300','Loan / credit movements','financing','financing');
+  if (/owner contribution|owner withdrawal|capital contribution|вклад собственник|взнос собственник|изъятие собственник|дивиденд|личные средства предпринимателя/.test(text)) return result('3000','Equity transactions','financing','financing');
+  if (/investment|purchase.*asset|оборудован|основн.*средств|инвестици|строитель|строймат|мебел|монтаж|капитальн/.test(text)) return result('1500','Investments / fixed assets','investing','investing','suggested');
+  if (/refund|возврат|сторно/.test(text) || categoryText.includes('refund')) return result('4000','Refunds and revenue adjustments','income_adjustment','operating','suggested');
   const matched = MANAGEMENT_CHART.filter(a => a.keywords?.some(k => text.includes(k))).sort((a,b) => (b.keywords?.length||0)-(a.keywords?.length||0))[0];
-  if (matched) return { code:matched.code, name:matched.name, type:matched.type, confidence:'suggested' };
-  if (Number(transaction.amount) >= 0) return { code:'9900', name:'Unclassified receipts', type:'income', confidence:'fallback' };
-  return { code:'9900', name:'Unclassified payments', type:'expense', confidence:'fallback' };
+  if (matched) return { code:matched.code, name:matched.name, type:matched.type, activity:matched.activity, confidence:'suggested' };
+  if (Number(transaction.amount) >= 0) return result('9900','Unclassified receipts','income','operating','fallback');
+  return result('9900','Unclassified payments','expense','operating','fallback');
 }
 
 
