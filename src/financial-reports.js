@@ -34,7 +34,7 @@ export function buildPeriodReports(transactions=[],period={}) {
   const map=laneOf(t), amount=amountOf(t), currency=currencyOf(t);
   if(!dateOf(t))noDateCount++;
   if(map.confidence==='fallback')fallbackCount++;
-  if(!isTransfer(t)&&!isFinancing(t)&&!isInvesting(t)&&amount!==0){
+  if(!isTransfer(t)&&!isFinancing(t)&&map.type!=='investing'&&map.type!=='non_pnl'&&amount!==0){
    const key=currency+'|'+map.code;
    const item=pnlMap.get(key)||{currency,code:map.code,name:map.name,type:map.type,income:0,expenses:0,count:0,provisional:map.confidence==='fallback'};
    item.count++; if(map.type==='income_adjustment')item.income+=amount; else if(amount>0)item.income+=amount; else item.expenses+=Math.abs(amount);
