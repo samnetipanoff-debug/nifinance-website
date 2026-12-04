@@ -117,8 +117,9 @@ async function suggestWithAI(transactions) {
   const suggestions = (Array.isArray(parsed.suggestions) ? parsed.suggestions : []).flatMap(item => {
     const account = allowedAccounts.get(String(item.code || ''));
     if (!account || !validIds.has(String(item.transactionId))) return [];
-    return [{ transactionId: String(item.transactionId), code: account.code, name: account.name, type: account.type,
-      activity: account.report === 'balance' ? 'balance' : (['2300','2500','3000'].includes(account.code) ? 'financing' : 'operating'),
+    const mappedType = account.code === '1500' || account.code === '1100' || account.code === '1300' ? 'investing' : (['2300','2500','3000','3100'].includes(account.code) ? 'financing' : account.type);
+    return [{ transactionId: String(item.transactionId), code: account.code, name: account.name, type: mappedType,
+      activity: account.code === '1500' || account.code === '1100' || account.code === '1300' ? 'investing' : (['2300','2500','3000','3100'].includes(account.code) ? 'financing' : 'operating'),
       confidence: Math.max(0, Math.min(1, Number(item.confidence) || 0)),
       reason: String(item.reason || '').slice(0, 500), approved: false }];
   });
@@ -174,7 +175,9 @@ export default async function handler(req, res) {
     if (action === 'ai-suggest') {
       const candidates = transactions.filter((t, index) => {
         const key = String(t.id || t.fingerprint || 'legacy-' + index);
-        return !workspace.mappingRows.some(m => m.transaction_key === key && m.approved);
+        const category = String(t.category || '').toLowerCase();
+        const needsReview = !t.managementAccountCode || String(t.managementAccountCode) === '9900' || /needs review|unclassified|требует проверки|не определено/.test(category) || String(t.operationType || '').toLowerCase() === 'оплата поставщику';
+        return needsReview && !workspace.mappingRows.some(m => m.transaction_key === key && m.approved);
       }).filter(t => !t.managementAccountOverride).slice(0, 80);
       const result = await suggestWithAI(candidates);
       return send(res, 200, result);
