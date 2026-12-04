@@ -26,7 +26,7 @@ export const MANAGEMENT_CHART = [
   { code:'6900', name:'Franchise fees and royalties', type:'expense', group:'Operating expenses', report:'pnl', keywords:['royalty','franchise','роялти','паушальн','коммерческ концесс'] },
   { code:'7000', name:'Depreciation', type:'expense', group:'Depreciation', report:'pnl' },
   { code:'8000', name:'Interest and finance costs', type:'expense', group:'Finance costs', report:'pnl', keywords:['interest','процент'] },
-  { code:'9000', name:'Income tax', type:'expense', group:'Income tax', report:'pnl' },
+  { code:'9000', name:'Income taxes and statutory payments', type:'expense', group:'Taxes', report:'pnl' },
   { code:'9900', name:'Unclassified transactions — provisional', type:'mixed', group:'Requires review', report:'pnl' }
 ];
 
@@ -39,6 +39,7 @@ function classifySupplierPayment(t) {
   const text = [descriptionOf(t),String(t.counterparty||'').toLowerCase(),String(t.category||'').toLowerCase()].join(' ');
   if (/продукт|питан|мяс|рыб|морепродукт|алкогол|вино|пив[оа]|напит|кофе|чай|сироп|овощ|фрукт|сыр\b|молоч|хлеб|бакале|кревет|лосос|мидии|барабул|имбир|масл[оа]|сахар|кондитер|десерт|сок\b/.test(text))
     return result('5000','Cost of sales','expense','operating','suggested');
+  if (/процент|interest/.test(text)) return result('8000','Interest and finance costs','expense','operating','suggested');
   if (/роялти|паушальн|коммерческ.{0,20}концесс|франшиз/.test(text))
     return result('6900','Franchise fees and royalties','expense','operating','suggested');
   if (/строитель|строймат|оборудован|мебел|стул|стол|кухн|вентиляц|кондиц|светильник|электромат|конструкц|потол|дизайн.проект|земельн|недвижим|купли.продажи|навес|окн|двер|плитк|керамогранит|монтаж|интерьер|капитальн|сантех|обшив|каркас|смр|отделоч|забор|поликарбонат|алюминиев|композит|экран|вывеск|озеленен|ковр|кашпо|декор|аквакомплекс|винный шкаф|посуд|тарел|скатерт|текстиль|пекарн|печь|холодиль|морозиль|система охлажд|сигнализац|пожарн|огнезащ|система безопас|освещени|профил|инженерн|материал|договор подряда|предоплат.{0,30}договор|аванс.{0,30}договор|производств.{0,30}монтаж|выполнен.{0,30}работ|общестрой|архитектурн|изделия из дерева|винный шкаф|система охлаждения/.test(text))
@@ -75,7 +76,7 @@ export function mapManagementAccount(transaction = {}) {
   if (/перечисление заработной платы/.test(operation)) return result('6000','Payroll expenses','expense');
   if (operation === 'выплаты самозанятым по реестру') return result('6300','Self-employed and contractor expenses','expense');
   if (operation === 'комиссия банка') return result('6500','Bank fees','expense');
-  if (operation === 'уплата налога') return result('6600','Taxes and statutory charges','expense');
+  if (operation === 'уплата налога') return result('9000','Income taxes and statutory payments','expense');
   if (operation === 'получение займа от контрагента' || operation === 'получение кредита в банке' || operation === 'возврат займа контрагенту')
     return result('2300','Loans and borrowings','financing','financing');
   if (operation === 'выдача займа контрагенту') return result('1100','Loans issued / receivable','investing','investing');
