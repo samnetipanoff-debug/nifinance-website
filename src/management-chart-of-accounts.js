@@ -33,7 +33,8 @@ const textOf = t => [t.category,t.description,t.operationType,t.kbsCode,t.accoun
 export function mapManagementAccount(transaction = {}) {
   const text = textOf(transaction);
   const explicitCode = String(transaction.kbsCode ?? transaction.accountCode ?? transaction.code ?? '').trim();
-  const explicit = LEGACY_KBS_ACCOUNTS.find(a => a.code === explicitCode);
+  const inferredCode = explicitCode || (String(transaction.category||'').trim().match(/^(?:KBS[- ]?)?(\\d{3,4})\\b/i)?.[1] || '');
+  const explicit = LEGACY_KBS_ACCOUNTS.find(a => a.code === inferredCode);
   if (explicit) return { code:explicit.code, name:explicit.name, type:explicit.type, activity:explicit.activity, confidence:'rule' };
   const categoryText = String(transaction.category || '').trim().toLowerCase();
   const byLegacyName = LEGACY_KBS_ACCOUNTS.find(a => categoryText === a.name.toLowerCase());
@@ -174,3 +175,15 @@ export const LEGACY_KBS_ACCOUNTS = [
  {code:'2024',name:'Other expenses',group:'Other expenses',type:'expense',activity:'operating'},
  {code:'2009',name:'Investment activity income',group:'Investing',type:'income',activity:'investing'}
 ];
+
+LEGACY_KBS_ACCOUNTS.push(
+ {code:'2001',name:'General contracting product revenue',group:'Investing income',type:'income',activity:'investing'},
+ {code:'2002',name:'General contracting product revenue',group:'Investing income',type:'income',activity:'investing'},
+ {code:'2003',name:'General contracting product revenue',group:'Investing income',type:'income',activity:'investing'},
+ {code:'2004',name:'General contracting product revenue',group:'Investing income',type:'income',activity:'investing'},
+ {code:'2005',name:'Loans issued',group:'Financing',type:'financing',activity:'financing'},
+ {code:'2006',name:'Repayment of loans issued',group:'Financing',type:'financing',activity:'financing'},
+ {code:'2007',name:'Repayment of loans and borrowings received',group:'Financing',type:'financing',activity:'financing'},
+ {code:'2008',name:'Loans and borrowings received',group:'Financing',type:'financing',activity:'financing'},
+ {code:'3003',name:'Other investment income',group:'Investing income',type:'income',activity:'investing'}
+);
