@@ -33,7 +33,7 @@ const textOf = t => [t.category,t.description,t.operationType,t.kbsCode,t.accoun
 export function mapManagementAccount(transaction = {}) {
   const text = textOf(transaction);
   const explicitCode = String(transaction.kbsCode ?? transaction.accountCode ?? transaction.code ?? '').trim();
-  const inferredCode = explicitCode || (String(transaction.category||'').trim().match(/^(?:KBS[- ]?)?(\\d{3,4})\\b/i)?.[1] || '');
+  const inferredCode = explicitCode || (String(transaction.category||'').trim().match(/^(?:KBS[- ]?)?(\d{3,4})\b/i)?.[1] || '');
   const explicit = LEGACY_KBS_ACCOUNTS.find(a => a.code === inferredCode);
   if (explicit) return { code:explicit.code, name:explicit.name, type:explicit.type, activity:explicit.activity, confidence:'rule' };
   const categoryText = String(transaction.category || '').trim().toLowerCase();
