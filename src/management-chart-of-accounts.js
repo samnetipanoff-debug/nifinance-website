@@ -65,7 +65,7 @@ export function mapManagementAccount(transaction = {}) {
   const description = descriptionOf(transaction);
   // Approved Core account mappings are stored in Neon and take precedence over heuristics.
   const override = transaction.managementAccountOverride;
-  if (override && /^\\d{3,4}$/.test(String(override.code || '')) && override.name && override.type) {
+  if (override && /^[0-9]{3,4}$/.test(String(override.code || '')) && override.name && override.type) {
     return result(String(override.code), String(override.name), String(override.type),
       String(override.activity || 'operating'), 'rule');
   }
