@@ -201,6 +201,9 @@ export default async function handler(req, res) {
             confidence = EXCLUDED.confidence, reason = EXCLUDED.reason, approved = TRUE, updated_at = NOW()\`;
         saved++;
       }
+      await sql`INSERT INTO public.dc_audit_log (workspace_id, entity_type, entity_key, action, details)
+        VALUES (${workspaceId}::uuid, 'account_mapping', NULL, 'approve_core_account_mappings',
+          ${JSON.stringify({ saved, source: 'core-reporting-engine', at: new Date().toISOString() })}::jsonb)`;
       return send(res, 200, { ok: true, saved });
     }
 
