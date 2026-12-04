@@ -1,0 +1,215 @@
+import { neon } from '@neondatabase/serverless';
+import { workspaceTokenMatches, isWorkspaceId, isWorkspaceToken } from './_lib/workspace-auth.js';
+import { buildPeriodReports } from '../src/financial-reports.js';
+import { MANAGEMENT_CHART, LEGACY_KBS_ACCOUNTS } from '../src/management-chart-of-accounts.js';
+
+const send = (res, status, body) => res.status(status).json(body);
+const accountList = [...LEGACY_KBS_ACCOUNTS, ...MANAGEMENT_CHART];
+const allowedAccounts = new Map(accountList.map(a => [String(a.code), a]));
+
+async function ensureCoreSchema(sql) {
+  await sql\`CREATE TABLE IF NOT EXISTS public.core_account_mappings (
+    workspace_id UUID NOT NULL REFERENCES public.dc_workspaces(workspace_id) ON DELETE CASCADE,
+    transaction_key TEXT NOT NULL,
+    account_code TEXT NOT NULL,
+    account_name TEXT NOT NULL,
+    account_type TEXT NOT NULL,
+    activity TEXT NOT NULL DEFAULT 'operating',
+    source TEXT NOT NULL DEFAULT 'manual',
+    confidence NUMERIC(5,4),
+    reason TEXT,
+    approved BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (workspace_id, transaction_key)
+  )\`;
+  await sql\`CREATE TABLE IF NOT EXISTS public.core_report_runs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id UUID NOT NULL REFERENCES public.dc_workspaces(workspace_id) ON DELETE CASCADE,
+    report_type TEXT NOT NULL DEFAULT 'management',
+    period_from DATE,
+    period_to DATE,
+    entity_filter TEXT,
+    transaction_count INTEGER NOT NULL DEFAULT 0,
+    report_data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )\`;
+  await sql\`CREATE INDEX IF NOT EXISTS core_report_runs_workspace_idx ON public.core_report_runs (workspace_id, created_at DESC)\`;
+}
+
+function validateMapping(input) {
+  const code = String(input?.code || '').trim();
+  const account = allowedAccounts.get(code);
+  if (!account) throw new Error('Unknown management account code: ' + code);
+  return {
+    code,
+    name: String(input.name || account.name),
+    type: String(input.type || account.type),
+    activity: String(input.activity || (account.report === 'balance' ? 'balance' : 'operating')),
+    source: String(input.source || 'manual').slice(0, 40),
+    confidence: Number.isFinite(Number(input.confidence)) ? Math.max(0, Math.min(1, Number(input.confidence))) : null,
+    reason: String(input.reason || '').slice(0, 1000)
+  };
+}
+
+function applyMappings(transactions, mappings) {
+  const byKey = new Map(mappings.filter(m => m.approved).map(m => [m.transaction_key, m]));
+  return transactions.map((tx, index) => {
+    const key = String(tx.id || tx.fingerprint || 'legacy-' + index);
+    const m = byKey.get(key);
+    if (!m) return tx;
+    return { ...tx, managementAccountOverride: {
+      code: m.account_code, name: m.account_name, type: m.account_type,
+      activity: m.activity, source: m.source, reason: m.reason
+    }};
+  });
+}
+
+async function readWorkspace(sql, workspaceId, token) {
+  const rows = await sql\`SELECT workspace_id, token_hash, payload
+    FROM public.dc_workspaces WHERE workspace_id = \${workspaceId}::uuid LIMIT 1\`;
+  const workspace = rows[0];
+  if (!workspace || !workspaceTokenMatches(workspace.token_hash, token)) return null;
+  const payload = workspace.payload || { transactions: [], rules: [], imports: [] };
+  const mappingRows = await sql\`SELECT transaction_key, account_code, account_name, account_type, activity, source, confidence, reason, approved
+    FROM public.core_account_mappings WHERE workspace_id = \${workspaceId}::uuid\`;
+  return { payload, mappingRows };
+}
+
+async function suggestWithAI(transactions) {
+  const apiKey = process.env.OPENROUTER_API_KEY || '';
+  if (!apiKey) return { available: false, reason: 'OPENROUTER_API_KEY is not configured in Vercel environment variables.' };
+  const model = process.env.CORE_AI_MODEL || 'openai/gpt-4o-mini';
+  const candidates = transactions.slice(0, 80).map((t, index) => ({
+    transactionId: String(t.id || t.fingerprint || 'legacy-' + index),
+    date: t.date, amount: t.amount, currency: t.currency,
+    operationType: t.operationType, counterparty: t.counterparty,
+    description: t.description, category: t.category, role: t.role,
+    source: t.source
+  }));
+  const system = [
+    'You are a management-accounting transaction classification assistant.',
+    'Classify bank transactions for a restaurant/hospitality business.',
+    'Never change amounts, dates, currency, or transaction identity.',
+    'Do not classify loan principal, owner capital, deposits, or own-account transfers as P&L revenue or expense.',
+    'Separate capital expenditure from operating expenses. Food and beverage purchases are cost of sales.',
+    'Use only the supplied account codes. If evidence is insufficient, return code 9900 and low confidence.',
+    'Return strict JSON only: {"suggestions":[{"transactionId":"...","code":"...","confidence":0.0,"reason":"..."}]}.'
+  ].join(' ');
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://nifinance.space', 'X-Title': 'NIFINANCE Core' },
+    body: JSON.stringify({
+      model,
+      temperature: 0.1,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: system + ' Accounts: ' + accountList.map(a => a.code + ' ' + a.name + ' [' + a.type + ']').join('; ') },
+        { role: 'user', content: JSON.stringify(candidates) }
+      ]
+    })
+  });
+  const raw = await response.text();
+  if (!response.ok) throw new Error('AI provider error (' + response.status + '): ' + raw.slice(0, 500));
+  const envelope = JSON.parse(raw);
+  const text = envelope.choices?.[0]?.message?.content || '{}';
+  const parsed = JSON.parse(text);
+  const validIds = new Set(candidates.map(x => x.transactionId));
+  const suggestions = (Array.isArray(parsed.suggestions) ? parsed.suggestions : []).flatMap(item => {
+    const account = allowedAccounts.get(String(item.code || ''));
+    if (!account || !validIds.has(String(item.transactionId))) return [];
+    const mappedType = account.code === '1500' || account.code === '1100' || account.code === '1300' ? 'investing' : (['2300','2500','3000','3100'].includes(account.code) ? 'financing' : account.type);
+    return [{ transactionId: String(item.transactionId), code: account.code, name: account.name, type: mappedType,
+      activity: account.code === '1500' || account.code === '1100' || account.code === '1300' ? 'investing' : (['2300','2500','3000','3100'].includes(account.code) ? 'financing' : 'operating'),
+      confidence: Math.max(0, Math.min(1, Number(item.confidence) || 0)),
+      reason: String(item.reason || '').slice(0, 500), approved: false }];
+  });
+  return { available: true, model, suggestions };
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (!process.env.DATABASE_URL) return send(res, 503, { error: 'Database connection is not configured', code: 'DATABASE_NOT_CONFIGURED' });
+  if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return send(res, 405, { error: 'Method not allowed' }); }
+  const workspaceId = req.headers['x-workspace-id'];
+  const token = req.headers['x-workspace-token'];
+  if (!isWorkspaceId(workspaceId) || !isWorkspaceToken(token)) return send(res, 401, { error: 'Valid workspace credentials are required' });
+
+  try {
+    const sql = neon(process.env.DATABASE_URL);
+    await ensureCoreSchema(sql);
+    const workspace = await readWorkspace(sql, workspaceId, token);
+    if (!workspace) return send(res, 401, { error: 'Workspace credentials were not accepted' });
+    const transactions = Array.isArray(workspace.payload.transactions) ? workspace.payload.transactions : [];
+    const action = req.body?.action || 'generate';
+
+    if (action === 'generate') {
+      const mapped = applyMappings(transactions, workspace.mappingRows);
+      const from = req.body?.from || '';
+      const to = req.body?.to || '';
+      const organization = String(req.body?.organization || '');
+      const scoped = organization ? mapped.filter(t => String(t.organization || '').trim() === organization) : mapped;
+      const report = buildPeriodReports(scoped, { from, to });
+      const reviewQueue = scoped.map((t, index) => {
+        const key = String(t.id || t.fingerprint || 'legacy-' + index);
+        const map = t.managementAccountOverride || null;
+        return { transactionId: key, date: t.date || '', amount: Number(t.amount) || 0, currency: t.currency || '',
+          counterparty: t.counterparty || '', operationType: t.operationType || '', description: t.description || '',
+          accountCode: map?.code || t.managementAccountCode || '', approved: Boolean(map), category: t.category || '' };
+      }).filter(t => !t.approved && (!t.accountCode || t.accountCode === '9900' || /unclassified|needs review|не определено|требует проверки/i.test(t.category)))
+        .slice(0, 500);
+      const inserted = await sql\`INSERT INTO public.core_report_runs
+        (workspace_id, report_type, period_from, period_to, entity_filter, transaction_count, report_data)
+        VALUES (\${workspaceId}::uuid, 'management', \${report.from || null}::date, \${report.to || null}::date,
+          \${organization || null}, \${report.periodCount || 0}, \${JSON.stringify(report)}::jsonb)
+        RETURNING id, created_at\`;
+      return send(res, 200, {
+        report, reportRunId: inserted[0]?.id, generatedAt: inserted[0]?.created_at,
+        source: 'Neon workspace payload', transactionCount: transactions.length,
+        mappedCount: workspace.mappingRows.filter(m => m.approved).length,
+        aiAvailable: Boolean(process.env.OPENROUTER_API_KEY),
+        reviewQueue
+      });
+    }
+
+    if (action === 'ai-suggest') {
+      const candidates = transactions.filter((t, index) => {
+        const key = String(t.id || t.fingerprint || 'legacy-' + index);
+        const category = String(t.category || '').toLowerCase();
+        const needsReview = !t.managementAccountCode || String(t.managementAccountCode) === '9900' || /needs review|unclassified|требует проверки|не определено/.test(category) || String(t.operationType || '').toLowerCase() === 'оплата поставщику';
+        return needsReview && !workspace.mappingRows.some(m => m.transaction_key === key && m.approved);
+      }).filter(t => !t.managementAccountOverride).slice(0, 80);
+      const result = await suggestWithAI(candidates);
+      return send(res, 200, result);
+    }
+
+    if (action === 'save-mappings') {
+      const mappings = Array.isArray(req.body?.mappings) ? req.body.mappings : [];
+      if (!mappings.length || mappings.length > 1000) return send(res, 400, { error: 'Provide between 1 and 1000 mappings.' });
+      let saved = 0;
+      for (const item of mappings) {
+        const key = String(item.transactionId || '').trim();
+        if (!key || key.length > 500) continue;
+        const m = validateMapping(item);
+        await sql\`INSERT INTO public.core_account_mappings
+          (workspace_id, transaction_key, account_code, account_name, account_type, activity, source, confidence, reason, approved)
+          VALUES (\${workspaceId}::uuid, \${key}, \${m.code}, \${m.name}, \${m.type}, \${m.activity}, \${m.source},
+            \${m.confidence}, \${m.reason}, TRUE)
+          ON CONFLICT (workspace_id, transaction_key) DO UPDATE SET
+            account_code = EXCLUDED.account_code, account_name = EXCLUDED.account_name,
+            account_type = EXCLUDED.account_type, activity = EXCLUDED.activity, source = EXCLUDED.source,
+            confidence = EXCLUDED.confidence, reason = EXCLUDED.reason, approved = TRUE, updated_at = NOW()\`;
+        saved++;
+      }
+      await sql`INSERT INTO public.dc_audit_log (workspace_id, entity_type, entity_key, action, details)
+        VALUES (${workspaceId}::uuid, 'account_mapping', NULL, 'approve_core_account_mappings',
+          ${JSON.stringify({ saved, source: 'core-reporting-engine', at: new Date().toISOString() })}::jsonb)`;
+      return send(res, 200, { ok: true, saved });
+    }
+
+    return send(res, 400, { error: 'Unsupported Core reporting action' });
+  } catch (error) {
+    console.error('Core reporting engine failed:', error);
+    return send(res, 500, { error: error.message || 'Core reporting engine failed' });
+  }
+}

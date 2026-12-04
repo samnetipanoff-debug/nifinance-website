@@ -63,6 +63,12 @@ export function mapManagementAccount(transaction = {}) {
   const text = textOf(transaction);
   const operation = operationOf(transaction);
   const description = descriptionOf(transaction);
+  // Approved Core account mappings are stored in Neon and take precedence over heuristics.
+  const override = transaction.managementAccountOverride;
+  if (override && /^[0-9]{3,4}$/.test(String(override.code || '')) && override.name && override.type) {
+    return result(String(override.code), String(override.name), String(override.type),
+      String(override.activity || 'operating'), 'rule');
+  }
   // Bank operation type is stronger evidence than an imported or manually assigned account code.
   // This prevents loans, owner movements, deposits and internal transfers from becoming P&L revenue/expense.
   if (operation.includes('поступление по платежным картам')) return result('4000','Sales revenue','income');
