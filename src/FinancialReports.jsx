@@ -1,16 +1,61 @@
-import React,{useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useState} from 'react';
 import {buildPeriodReports} from './financial-reports.js';
 import './management-reporting.css';
 const money=(n,c='')=>n===null||n===undefined?'—':new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(Number(n)||0)+(c?' '+c:'');
 export default function FinancialReports({transactions=[]}){
  const [from,setFrom]=useState(''),[to,setTo]=useState(''),[view,setView]=useState('pnl'),[organization,setOrganization]=useState('');
+ const [engine,setEngine]=useState({loading:true,report:null,error:'',source:'Neon'});
+ const [refreshKey,setRefreshKey]=useState(0),[aiLoading,setAiLoading]=useState(false),[aiSuggestions,setAiSuggestions]=useState([]),[aiMessage,setAiMessage]=useState('');
  const organizations=useMemo(()=>[...new Set(transactions.map(t=>String(t.organization||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),[transactions]);
  const scopedTransactions=useMemo(()=>organization?transactions.filter(t=>String(t.organization||'').trim()===organization):transactions,[transactions,organization]);
- const r=useMemo(()=>buildPeriodReports(scopedTransactions,{from,to}),[scopedTransactions,from,to]);
+ const localPreview=useMemo(()=>buildPeriodReports(scopedTransactions,{from,to}),[scopedTransactions,from,to]);
+ useEffect(()=>{
+  let cancelled=false;
+  const run=async()=>{
+   setEngine(old=>({...old,loading:true,error:''}));
+   let credentials=null;try{credentials=JSON.parse(localStorage.getItem('nifinance-data-center-credentials-v1')||'null')}catch{}
+   if(!credentials?.workspaceId||!credentials?.token){if(!cancelled)setEngine({loading:false,report:null,error:'Core is not connected to the Neon workspace. Connect Data Center first.',source:'Neon'});return}
+   try{
+    const response=await fetch('/api/core-reports',{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Id':credentials.workspaceId,'X-Workspace-Token':credentials.token},body:JSON.stringify({action:'generate',from,to,organization})});
+    const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{throw new Error('Core API returned a non-JSON response: '+raw.slice(0,180))}
+    if(!response.ok)throw new Error(data.error||'Core could not generate the report from Neon');
+    if(!cancelled)setEngine({loading:false,report:data.report,error:'',source:'Neon',generatedAt:data.generatedAt,reportRunId:data.reportRunId,transactionCount:data.transactionCount,mappedCount:data.mappedCount,aiAvailable:data.aiAvailable,reviewQueue:data.reviewQueue||[]});
+   }catch(error){if(!cancelled)setEngine({loading:false,report:null,error:error.message||'Core report generation failed',source:'Neon'})}
+  };
+  run();return()=>{cancelled=true};
+ },[from,to,organization,refreshKey,transactions.length]);
+ const r=engine.report||localPreview;
  const chosen=(from||r.from)+' — '+(to||r.to);
+ const coreCredentials=()=>{try{return JSON.parse(localStorage.getItem('nifinance-data-center-credentials-v1')||'null')}catch{return null}};
+ const runAiClassification=async()=>{
+  const credentials=coreCredentials();if(!credentials?.workspaceId||!credentials?.token){setAiMessage('Neon workspace is not connected.');return}
+  setAiLoading(true);setAiMessage('');setAiSuggestions([]);
+  try{
+   const response=await fetch('/api/core-reports',{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Id':credentials.workspaceId,'X-Workspace-Token':credentials.token},body:JSON.stringify({action:'ai-suggest'})});
+   const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{throw new Error('Invalid AI response from Core API')}
+   if(!response.ok)throw new Error(data.error||'AI classification failed');
+   if(!data.available){setAiMessage(data.reason||'AI provider is not configured.');return}
+   setAiSuggestions(data.suggestions||[]);setAiMessage('AI suggestions: '+(data.suggestions||[]).length+'. They are not applied until saved.');
+  }catch(error){setAiMessage(error.message||'AI classification failed')}finally{setAiLoading(false)}
+ };
+ const applyAiSuggestions=async()=>{
+  const credentials=coreCredentials();if(!credentials?.workspaceId||!credentials?.token||!aiSuggestions.length)return;
+  setAiLoading(true);
+  try{
+   const mappings=aiSuggestions.map(x=>({...x,source:'ai',approved:true}));
+   const response=await fetch('/api/core-reports',{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Id':credentials.workspaceId,'X-Workspace-Token':credentials.token},body:JSON.stringify({action:'save-mappings',mappings})});
+   const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not save mappings');
+   setAiMessage('Saved '+data.saved+' account mappings in Neon. Regenerating report.');setAiSuggestions([]);setRefreshKey(x=>x+1);
+  }catch(error){setAiMessage(error.message||'Could not save mappings')}finally{setAiLoading(false)}
+ };
  return <section className="mgmt-report">
   <header className="mgmt-hero"><div><small>NIFINANCE / MANAGEMENT ACCOUNTS</small><h2>Management Reports</h2><p>One management account structure · one reporting period across all statements · currencies are kept separate.</p></div><span>PRELIMINARY · BANK DATA</span></header>
-  <div className="mgmt-period"><div><small>REPORTING PERIOD</small><b>{chosen}</b></div><label>Entity <select value={organization} onChange={e=>setOrganization(e.target.value)}><option value="">All entities</option>{organizations.map(name=><option key={name} value={name}>{name}</option>)}</select></label><label>From <input type="date" value={from||r.from} onChange={e=>setFrom(e.target.value)}/></label><label>To <input type="date" value={to||r.to} onChange={e=>setTo(e.target.value)}/></label><button onClick={()=>{setFrom('');setTo('')}}>Full period</button><small>{r.periodCount.toLocaleString('en-US')} bank transactions</small></div>
+  <div className="mgmt-period"><div><small>REPORTING PERIOD</small><b>{chosen}</b></div><label>Entity <select value={organization} onChange={e=>setOrganization(e.target.value)}><option value="">All entities</option>{organizations.map(name=><option key={name} value={name}>{name}</option>)}</select></label><label>From <input type="date" value={from||r.from} onChange={e=>setFrom(e.target.value)}/></label><label>To <input type="date" value={to||r.to} onChange={e=>setTo(e.target.value)}/></label><button onClick={()=>{setFrom('');setTo('')}}>Full period</button><button onClick={()=>setRefreshKey(x=>x+1)} disabled={engine.loading}>Recalculate from Neon</button><small>{engine.loading?'CORE IS CALCULATING…':(engine.report?'NEON · '+Number(engine.transactionCount||0).toLocaleString('en-US')+' source transactions':'LOCAL PREVIEW ONLY')}</small></div>
+  {engine.error&&<div className="mgmt-note">Core / Neon error: {engine.error}</div>}
+  {engine.report&&<div className="mgmt-note">Generated inside Core from Neon · {engine.mappedCount||0} approved account mappings · Run {String(engine.reportRunId||'').slice(0,8)} · {engine.generatedAt?new Date(engine.generatedAt).toLocaleString('en-US'):''}</div>}
+  <div className="mgmt-period"><button onClick={runAiClassification} disabled={aiLoading||!engine.report}>{aiLoading?'AI WORKING…':'AI classify unresolved'}</button>{aiSuggestions.length>0&&<button onClick={applyAiSuggestions} disabled={aiLoading}>Save {aiSuggestions.length} AI mappings to Neon</button>}<small>{engine.aiAvailable?'AI provider connected':'AI provider not configured in Vercel'}</small></div>
+  {aiMessage&&<div className="mgmt-note">{aiMessage}</div>}
+  {aiSuggestions.length>0&&<div className="mgmt-detail"><h5>AI suggestions — not yet applied</h5>{aiSuggestions.slice(0,30).map(x=><div key={x.transactionId}><span><b>{x.code}</b> {x.name} · {Math.round(x.confidence*100)}%<br/><small>{x.reason}</small></span><strong>{x.transactionId.slice(0,12)}</strong></div>)}</div>}
   <nav className="mgmt-tabs">{[['pnl','P&L'],['cash','Cash Flow'],['balance','Balance Sheet'],['coa','Chart of Accounts']].map(([id,label])=><button key={id} className={view===id?'active':''} onClick={()=>setView(id)}>{label}</button>)}</nav>
   {view==='pnl'&&<section className="mgmt-statement"><div className="mgmt-statement-head"><div><small>01 / PROFIT & LOSS</small><h3>Profit & Loss Statement</h3><p>Preliminary cash-basis P&L from bank transactions. EBITDA and pre-tax profit are cash approximations, not accrual-basis measures.</p></div><b>{r.pnlIncludedCount} INCLUDED</b></div>
    {r.currencies.map(c=><div className="mgmt-currency" key={c}><h4>{c}</h4><table><tbody>{[['Revenue and other income',r.pnlTotals.find(x=>x.currency===c)?.income],['Cost of sales',r.pnlTotals.find(x=>x.currency===c)?.costOfSales],['Gross profit',r.pnlTotals.find(x=>x.currency===c)?.grossProfit],['Operating expenses',r.pnlTotals.find(x=>x.currency===c)?.operatingExpenses],['EBITDA · cash approximation',r.pnlTotals.find(x=>x.currency===c)?.ebitda],['Depreciation',0],['EBIT · cash approximation',r.pnlTotals.find(x=>x.currency===c)?.ebit],['Finance costs',r.pnlTotals.find(x=>x.currency===c)?.financeCosts],['Income tax',r.pnlTotals.find(x=>x.currency===c)?.tax],['NET RESULT · CASH BASIS',r.pnlTotals.find(x=>x.currency===c)?.netIncome]].map(([n,v],i)=><tr key={n} className={i===2||i===4||i===6||i===9?'total':''}><td>{n}</td><td>{money(v,c)}</td></tr>)}</tbody></table>
