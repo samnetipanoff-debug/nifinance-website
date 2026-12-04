@@ -1,5 +1,5 @@
 import { accountingBasisOf } from './finance-classification.js';
-import { MANAGEMENT_CHART, mapManagementAccount } from './management-chart-of-accounts.js';
+import { MANAGEMENT_CHART, LEGACY_KBS_ACCOUNTS, mapManagementAccount } from './management-chart-of-accounts.js';
 
 export function normalizeReportDate(value) {
   const raw=String(value??'').trim(); if(!raw)return '';
@@ -16,8 +16,8 @@ const isCash=t=>accountingBasisOf(t)==='cash'||String(t?.sourceType||'').toLower
 const dateOf=t=>normalizeReportDate(t.date||t.transaction_date);
 const inRange=(d,from,to)=>Boolean(d&&(!from||d>=from)&&(!to||d<=to));
 const isTransfer=t=>laneOf(t).type==='transfer';
-const isFinancing=t=>laneOf(t).type==='financing';
-const isInvesting=t=>laneOf(t).type==='investing';
+const isFinancing=t=>laneOf(t).type==='financing'||laneOf(t).activity==='financing';
+const isInvesting=t=>laneOf(t).type==='investing'||laneOf(t).activity==='investing';
 
 export function buildPeriodReports(transactions=[],period={}) {
  const all=Array.isArray(transactions)?transactions:[];
@@ -40,7 +40,7 @@ export function buildPeriodReports(transactions=[],period={}) {
    item.count++; if(map.type==='income_adjustment')item.income+=amount; else if(amount>0)item.income+=amount; else item.expenses+=Math.abs(amount);
    item.provisional=item.provisional||map.confidence==='fallback';pnlMap.set(key,item);pnlIncludedCount++;
   }
-  const activity=isTransfer(t)?'transfers':isFinancing(t)?'financing':isInvesting(t)?'investing':'operating';
+  const activity=isTransfer(t)?'transfers':isFinancing(t)?'financing':isInvesting(t)?'investing':(map.activity||'operating');
   const key=currency+'|'+activity+'|'+map.code;
   const cf=cfDetailMap.get(key)||{currency,activity,code:map.code,name:map.name,inflows:0,outflows:0,net:0,count:0,provisional:false};
   cf.count++;if(amount>0)cf.inflows+=amount;else cf.outflows+=Math.abs(amount);cf.net+=amount;
@@ -76,5 +76,5 @@ export function buildPeriodReports(transactions=[],period={}) {
  const undatedRows=bank.filter(t=>!dateOf(t));
  const undatedCurrencies=[...new Set(undatedRows.map(currencyOf))].sort(); const undatedTotals=undatedCurrencies.map(currency=>{const rows=undatedRows.filter(t=>currencyOf(t)===currency);return {currency,count:rows.length,net:rows.reduce((sum,t)=>sum+amountOf(t),0)};});
  const unclassified=periodRows.filter(t=>laneOf(t).confidence==='fallback');
- return {from,to,periodCount:periodRows.length,currencies,pnlRows,pnlTotals,cashFlowRows,cashFlowDetails,cashFlowTotals,cashRows,balanceKnown,balanceAvailable:balanceKnown,balanceSections,balanceByCurrency,balanceAsOf:cashRows.map(x=>x.date).sort().at(-1)||to||dates.at(-1)||'',fallbackCount,unclassifiedCount:unclassified.length,pnlIncludedCount,excludedNonOperatingCount:periodRows.filter(t=>isTransfer(t)||isFinancing(t)||isInvesting(t)).length,noDateCount:undatedRows.length,zeroAmountCount:periodRows.filter(t=>amountOf(t)===0).length,undatedRows,undatedTotals,accountChart:MANAGEMENT_CHART};
+ return {from,to,periodCount:periodRows.length,currencies,pnlRows,pnlTotals,cashFlowRows,cashFlowDetails,cashFlowTotals,cashRows,balanceKnown,balanceAvailable:balanceKnown,balanceSections,balanceByCurrency,balanceAsOf:cashRows.map(x=>x.date).sort().at(-1)||to||dates.at(-1)||'',fallbackCount,unclassifiedCount:unclassified.length,pnlIncludedCount,excludedNonOperatingCount:periodRows.filter(t=>isTransfer(t)||isFinancing(t)||isInvesting(t)).length,noDateCount:undatedRows.length,zeroAmountCount:periodRows.filter(t=>amountOf(t)===0).length,undatedRows,undatedTotals,accountChart:[...LEGACY_KBS_ACCOUNTS,...MANAGEMENT_CHART]};
 }
