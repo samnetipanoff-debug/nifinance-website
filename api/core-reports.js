@@ -90,16 +90,38 @@ function applyMappings(transactions, mappings) {
 }
 
 async function readWorkspace(sql, workspaceId, token) {
-  const rows = await sql`SELECT workspace_id, token_hash, payload
+  const rows = await sql`SELECT workspace_id, token_hash, payload->'rules' AS rules
     FROM public.dc_workspaces WHERE workspace_id = ${workspaceId}::uuid LIMIT 1`;
   const workspace = rows[0];
   if (!workspace || !workspaceTokenMatches(workspace.token_hash, token)) return null;
-  const payload = workspace.payload || { transactions: [], rules: [], imports: [] };
+  // The legacy payload duplicates the full transaction ledger. Read only small rules
+  // on the normal path; fetch the full payload only for workspaces not yet normalized.
+  let payload = { transactions: [], rules: Array.isArray(workspace.rules) ? workspace.rules : [], imports: [] };
   const normalizedRows = await sql`SELECT transaction_key, transaction_date, amount, currency, direction,
-      counterparty_name, description, reference, category_name, status, confidence, source, fingerprint, source_data
+      counterparty_name, description, reference, category_name, status, confidence, source, fingerprint,
+      jsonb_build_object(
+        'id', source_data->'id', 'fingerprint', source_data->'fingerprint', 'date', source_data->'date',
+        'currency', source_data->'currency', 'direction', source_data->'direction', 'counterparty', source_data->'counterparty',
+        'description', source_data->'description', 'reference', source_data->'reference', 'category', source_data->'category',
+        'status', source_data->'status', 'confidence', source_data->'confidence', 'source', source_data->'source',
+        'operationType', source_data->'operationType', 'organization', source_data->'organization', 'role', source_data->'role',
+        'accountingBasis', source_data->'accountingBasis', 'basis', source_data->'basis', 'sourceBasis', source_data->'sourceBasis',
+        'sourceType', source_data->'sourceType', 'managementAccountCode', source_data->'managementAccountCode',
+        'managementAccount', source_data->'managementAccount', 'managementCategory', source_data->'managementCategory',
+        'pnlStatus', source_data->'pnlStatus', 'cashFlowActivity', source_data->'cashFlowActivity',
+        'kbsCode', source_data->'kbsCode', 'accountCode', source_data->'accountCode',
+        'paymentPurpose', source_data->'paymentPurpose', 'purpose', source_data->'purpose',
+        'accountBalance', source_data->'accountBalance', 'runningBalance', source_data->'runningBalance',
+        'balanceAfter', source_data->'balanceAfter', 'closingBalance', source_data->'closingBalance',
+        'bankAccount', source_data->'bankAccount', 'account', source_data->'account', 'accountNumber', source_data->'accountNumber'
+      ) AS source_data
     FROM public.dc_transactions
     WHERE workspace_id = ${workspaceId}::uuid
     ORDER BY transaction_date ASC NULLS LAST, transaction_key ASC`;
+  if (!normalizedRows.length) {
+    const legacyRows = await sql`SELECT payload FROM public.dc_workspaces WHERE workspace_id = ${workspaceId}::uuid LIMIT 1`;
+    payload = legacyRows[0]?.payload || payload;
+  }
   const transactions = normalizedRows.length
     ? normalizedRows.map(row => ({
         ...(row.source_data && typeof row.source_data === 'object' ? row.source_data : {}),
