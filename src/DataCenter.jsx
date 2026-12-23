@@ -442,6 +442,19 @@ async function readApiResponse(response) {
     throw new Error(`API returned a non-JSON response (HTTP ${response.status}): ${preview}`);
   }
 }
+function snapshotHash(payload) {
+  const value = JSON.stringify({
+    transactions: Array.isArray(payload?.transactions) ? payload.transactions : [],
+    rules: Array.isArray(payload?.rules) ? payload.rules : [],
+    imports: Array.isArray(payload?.imports) ? payload.imports : []
+  });
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
 async function savePayloadInBatches(payload, credentials, auditAction = 'save') {
   if (!credentials?.workspaceId || !credentials?.token) throw new Error('Workspace credentials are missing.');
   const transactions = Array.isArray(payload.transactions) ? payload.transactions : [];
@@ -488,7 +501,10 @@ async function savePayloadInBatches(payload, credentials, auditAction = 'save') 
     if (finalBatch && result.updatedAt) syncedAt = new Date(result.updatedAt).toISOString();
   }
   if (syncedAt) {
-    try { localStorage.setItem('nifinance-data-center-synced-at-v1', syncedAt); } catch {}
+    try {
+      localStorage.setItem('nifinance-data-center-synced-at-v1', syncedAt);
+      localStorage.setItem('nifinance-data-center-synced-hash-v1', snapshotHash(payload));
+    } catch {}
   }
   return { ok: true, transactionCount: transactions.length, updatedAt: syncedAt };
 }
@@ -573,9 +589,16 @@ export default function DataCenter() {
           let localSyncedAt = '';
           try { localSyncedAt = localStorage.getItem('nifinance-data-center-synced-at-v1') || ''; } catch {}
           const cloudUpdatedAt = status.updatedAt ? new Date(status.updatedAt).toISOString() : '';
+          let localSyncedHash = '';
+          try { localSyncedHash = localStorage.getItem('nifinance-data-center-synced-hash-v1') || ''; } catch {}
           const hasLocalSnapshot = Array.isArray(localSnapshot.transactions) && Array.isArray(localSnapshot.rules);
-          if (hasLocalSnapshot && cloudUpdatedAt && localSyncedAt === cloudUpdatedAt) {
-            // The browser already has the exact cloud version; do not download the duplicate ledger.
+          const localMatchesLastSync = Boolean(localSyncedHash && localSyncedHash === snapshotHash(localSnapshot));
+          if (hasLocalSnapshot && cloudUpdatedAt && localSyncedAt === cloudUpdatedAt && localMatchesLastSync) {
+            // The browser has the exact cloud version; do not download the duplicate ledger.
+            setSaved(normalizeFinancialPayload(localSnapshot));
+          } else if (hasLocalSnapshot && cloudUpdatedAt && localSyncedAt === cloudUpdatedAt && !localMatchesLastSync) {
+            // Preserve local edits that were cached before a pending cloud save completed.
+            await savePayloadInBatches(localSnapshot, credentials, 'save');
             setSaved(normalizeFinancialPayload(localSnapshot));
           } else {
             const response = await fetch('/api/data-center', { headers });
@@ -590,7 +613,10 @@ export default function DataCenter() {
             } else {
               setSaved(normalizeFinancialPayload(cloudPayload));
               if (result.updatedAt) {
-                try { localStorage.setItem('nifinance-data-center-synced-at-v1', new Date(result.updatedAt).toISOString()); } catch {}
+                try {
+                  localStorage.setItem('nifinance-data-center-synced-at-v1', new Date(result.updatedAt).toISOString());
+                  localStorage.setItem('nifinance-data-center-synced-hash-v1', snapshotHash(normalizeFinancialPayload(cloudPayload)));
+                } catch {}
               }
             }
           }
