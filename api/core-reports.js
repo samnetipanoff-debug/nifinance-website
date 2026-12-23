@@ -99,7 +99,9 @@ async function readWorkspace(sql, workspaceId, token, filters = {}) {
   let payload = { transactions: [], rules: Array.isArray(workspace.rules) ? workspace.rules : [], imports: [] };
   const totalRows = await sql`SELECT COUNT(*)::int AS transaction_count
     FROM public.dc_transactions WHERE workspace_id = ${workspaceId}::uuid`;
-  const totalTransactionCount = Number(totalRows[0]?.transaction_count || 0);\n  const hasNormalizedLedger = totalTransactionCount > 0;\n  const from = /^\d{4}-\d{2}-\d{2}$/.test(String(filters.from || '')) ? String(filters.from) : '';
+  const totalTransactionCount = Number(totalRows[0]?.transaction_count || 0);
+  const hasNormalizedLedger = totalTransactionCount > 0;
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(String(filters.from || '')) ? String(filters.from) : '';
   const to = /^\d{4}-\d{2}-\d{2}$/.test(String(filters.to || '')) ? String(filters.to) : '';
   const organization = String(filters.organization || '').trim();
   const loadTransactions = filters.loadTransactions !== false;
@@ -155,7 +157,8 @@ async function readWorkspace(sql, workspaceId, token, filters = {}) {
       return (!from || date >= from) && (!to || date <= to) && (!organization || String(tx.organization || '').trim() === organization);
     });
   }
-  const transactionCount = hasNormalizedLedger || !loadTransactions ? totalTransactionCount : transactions.length;\n  const mappingRows = await sql`SELECT transaction_key, account_code, account_name, account_type, activity, source, confidence, reason, approved
+  const transactionCount = hasNormalizedLedger || !loadTransactions ? totalTransactionCount : transactions.length;
+  const mappingRows = await sql`SELECT transaction_key, account_code, account_name, account_type, activity, source, confidence, reason, approved
     FROM public.core_account_mappings WHERE workspace_id = ${workspaceId}::uuid`;
   return { payload: { ...payload, transactions }, mappingRows, transactionCount, dataSource: hasNormalizedLedger ? 'Neon normalized ledger' : 'Neon workspace payload' };
 }
