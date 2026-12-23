@@ -40,9 +40,8 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
           OR lower(COALESCE(t.source_data->>'sourceType',''))='bank_statement'
         )
         AND (${organization}='' OR BTRIM(COALESCE(t.source_data->>'organization',''))=${organization})
-    ), classified AS (
-      SELECT s.*,
-        COALESCE(NULLIF(s.mapped_code,''), NULLIF(s.imported_code,''), CASE
+    ), coded AS (
+      SELECT s.*, COALESCE(NULLIF(s.mapped_code,''), NULLIF(s.imported_code,''), CASE
           WHEN lower(s.operation_type) LIKE '%поступление по платежным картам%' THEN '4000'
           WHEN lower(s.operation_type)='оплата от покупателя' AND lower(s.description) ~ 'аренд' THEN '4100'
           WHEN lower(s.operation_type)='оплата от покупателя' THEN '4000'
@@ -71,9 +70,12 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
           WHEN lower(s.operation_type)='оплата поставщику' AND lower(concat_ws(' ',s.description,s.counterparty,s.category)) ~ '(услуг|консультац|юридическ|бухгалтер|аудит|нотари|проектн|разработк|обслуживан|работы по договор)' THEN '6300'
           WHEN lower(s.operation_type)='оплата поставщику' THEN '9900'
           ELSE NULLIF(s.legacy_code,'')
-        END, '9900') AS account_code,
+        END, '9900') AS account_code FROM source_rows s
+    ), classified AS (
+      SELECT s.*,
+
         COALESCE(s.mapped_name,
-          CASE COALESCE(NULLIF(s.mapped_code,''), NULLIF(s.imported_code,''), '9900')
+          CASE s.account_code
             WHEN '4000' THEN 'Sales revenue' WHEN '4100' THEN 'Other operating income'
             WHEN '5000' THEN 'Cost of sales' WHEN '6000' THEN 'Payroll expenses'
             WHEN '6100' THEN 'Rent and utilities' WHEN '6200' THEN 'Marketing and advertising'
@@ -93,12 +95,12 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
         CASE
           WHEN s.mapped_type IS NOT NULL THEN s.mapped_type
           WHEN lower(s.pnl_status) LIKE 'excluded%' THEN CASE WHEN lower(s.cash_flow_activity) LIKE '%transfer%' THEN 'transfer' ELSE 'non_pnl' END
-          WHEN COALESCE(NULLIF(s.imported_code,''),NULLIF(s.legacy_code,''),'')='4000' AND (lower(s.operation_type)='возврат покупателю' OR lower(s.management_category || ' ' || s.operation_type) ~ '(refund|возврат)') THEN 'income_adjustment'
+          WHEN s.account_code='4000' AND (lower(s.operation_type)='возврат покупателю' OR lower(s.management_category || ' ' || s.operation_type) ~ '(refund|возврат)') THEN 'income_adjustment'
           WHEN lower(s.operation_type)='возврат от поставщика' THEN 'non_pnl'
-          WHEN COALESCE(NULLIF(s.imported_code,''),NULLIF(s.legacy_code,''),CASE WHEN lower(s.operation_type)='возврат от поставщика' THEN '9900' END,'9900')='9900' THEN CASE WHEN s.amount>=0 AND lower(s.operation_type)<>'возврат от поставщика' THEN 'income' ELSE 'expense' END
-          WHEN COALESCE(NULLIF(s.imported_code,''),NULLIF(s.legacy_code,''),CASE WHEN lower(s.operation_type) IN ('оплата от покупателя','возврат покупателю','прочее поступление') THEN CASE WHEN lower(s.operation_type)='оплата от покупателя' AND lower(s.description) ~ 'аренд' THEN '4100' ELSE '4000' END END,'9900') IN ('4000','4100','1001','1002','1003','1004','1005','1006','1007','1008','2001','2002','2003','2004','2009','2016','3003') THEN 'income'
-          WHEN COALESCE(NULLIF(s.imported_code,''),NULLIF(s.legacy_code,''),CASE WHEN lower(s.operation_type) IN ('перевод на другой счет организации','перевод с другого счета','инкассация') THEN '1000' END,'9900') IN ('1000') THEN 'transfer'
-          WHEN COALESCE(NULLIF(s.imported_code,''),NULLIF(s.legacy_code,''),CASE WHEN lower(s.operation_type) IN ('выдача займа контрагенту','депозит','перечисление подотчетному лицу','возврат от подотчетного лица') THEN '1100' END,'9900') IN ('1100','1300','1500','2005','2006','2007','2008') THEN CASE WHEN COALESCE(NULLIF(s.imported_code,''),NULLIF(s.legacy_code,''),'') IN ('2005','2006','2007','2008') OR lower(s.operation_type) IN ('получение займа от контрагента','получение кредита в банке','возврат займа контрагенту') THEN 'financing' ELSE 'investing' END
+          WHEN s.account_code='9900' THEN CASE WHEN s.amount>=0 AND lower(s.operation_type)<>'возврат от поставщика' THEN 'income' ELSE 'expense' END
+          WHEN s.account_code IN ('4000','4100','1001','1002','1003','1004','1005','1006','1007','1008','2001','2002','2003','2004','2009','2016','3003') THEN 'income'
+          WHEN s.account_code IN ('1000') THEN 'transfer'
+          WHEN s.account_code IN ('1100','1300','1500','2005','2006','2007','2008') THEN CASE WHEN s.account_code IN ('2005','2006','2007','2008') OR lower(s.operation_type) IN ('получение займа от контрагента','получение кредита в банке','возврат займа контрагенту') THEN 'financing' ELSE 'investing' END
           ELSE 'expense'
         END AS account_type,
         CASE
@@ -106,12 +108,12 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
           WHEN lower(s.cash_flow_activity) LIKE '%financ%' THEN 'financing'
           WHEN lower(s.cash_flow_activity) LIKE '%invest%' THEN 'investing'
           WHEN lower(s.cash_flow_activity) LIKE '%transfer%' THEN 'transfers'
-          WHEN COALESCE(NULLIF(s.imported_code,''),'') IN ('2005','2006','2007','2008','2300','2500','3000','3100') THEN 'financing'
-          WHEN COALESCE(NULLIF(s.imported_code,''),'') IN ('1100','1300','1500','2001','2002','2003','2004','2009','3003') THEN 'investing'
-          WHEN COALESCE(NULLIF(s.imported_code,''),'')='1000' THEN 'transfers'
+          WHEN s.account_code IN ('2005','2006','2007','2008','2300','2500','3000','3100') THEN 'financing'
+          WHEN s.account_code IN ('1100','1300','1500','2001','2002','2003','2004','2009','3003') THEN 'investing'
+          WHEN s.account_code='1000' THEN 'transfers'
           ELSE 'operating'
         END AS activity
-      FROM source_rows s
+      FROM coded s
     ), dated AS (
       SELECT c.*,
         (c.account_type='transfer' OR c.activity='transfers') AS is_transfer,
