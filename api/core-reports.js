@@ -232,7 +232,18 @@ export default async function handler(req, res) {
         FROM public.core_source_registry WHERE workspace_id = ${workspaceId}::uuid ORDER BY imported_at DESC`;
       const requestedFrom = from || report.from || '0001-01-01';
       const requestedTo = to || report.to || '9999-12-31';
-      const overlaps = (a,b) => (!a || String(a) <= requestedTo) && (!b || String(b) >= requestedFrom);
+      // Neon may return PostgreSQL DATE values as JavaScript Date objects.
+      // Compare canonical YYYY-MM-DD keys, never locale-formatted Date strings.
+      const dateKey = value => {
+        if (!value) return '';
+        if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString().slice(0, 10);
+        return String(value).slice(0, 10);
+      };
+      const overlaps = (a,b) => {
+        const start = dateKey(a);
+        const end = dateKey(b);
+        return (!start || start <= requestedTo) && (!end || end >= requestedFrom);
+      };
       const catalog = catalogRows.map(s => ({key:s.source_key,fileName:s.file_name,type:s.source_type,periodFrom:s.period_from,
         periodTo:s.period_to,supportedReports:s.supported_reports||[],authority:s.authority,metadata:s.metadata||{},
         importedAt:s.imported_at,selected:overlaps(s.period_from,s.period_to),
