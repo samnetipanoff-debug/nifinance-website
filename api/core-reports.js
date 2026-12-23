@@ -321,12 +321,12 @@ export default async function handler(req, res) {
         pnl: workbookCoversPnl
           ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:'Период полностью покрыт управленческим ОПУ. Банковские платежи не дублируются в P&L.' }
           : { selected:bankSelected?'bank_statement':'unavailable', basis:bankSelected?'cash':null, source:bankSelected?'Банковские выписки / нормализованный реестр':null, reason:'Для выбранного периода нет полного покрытия управленческим ОПУ; банковская выписка используется только для кассового приближения.' },
-        cashFlow: workbookSelected
-          ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:'Управленческий лист ДДС доступен за пересекающийся период; банковские движения используются отдельно для сверки.' }
+        cashFlow: selectedWorkbookStatements?.cashFlow?.length
+          ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:'Управленческий лист ДДС распознан и содержит помесячные факты за выбранный период; банковские движения используются отдельно для сверки.' }
           : { selected:bankSelected?'bank_statement':'unavailable', basis:bankSelected?'cash':null, source:bankSelected?'Банковские выписки / нормализованный реестр':null, reason:'Управленческий ДДС за период не найден; используется банковский реестр с кассовым базисом.' },
-        balance: workbookSelected
-          ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:'Лист «Баланс» выбран как источник. Core должен подтвердить наличие остатка именно на отчётную дату; при отсутствии даты баланс помечается неполным.' }
-          : { selected:'unavailable', basis:null, source:null, reason:'Нет подтверждённого баланса на выбранную дату. Банковские обороты не заменяют остатки.' }
+        balance: selectedWorkbookStatements?.balanceAsOf
+          ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:selectedWorkbookStatements.balanceExactDateMatch?'Взят управленческий баланс на точную отчётную дату '+selectedWorkbookStatements.balanceAsOf+'.':'Взят последний доступный управленческий баланс на '+selectedWorkbookStatements.balanceAsOf+' до запрошенной даты '+selectedWorkbookStatements.balanceRequestedDate+'; дата несовпадения явно отмечена.' }
+          : { selected:'unavailable', basis:null, source:null, reason:'В листе «Баланс» нет подтверждённого остатка на дату до конца выбранного периода. Банковские обороты не заменяют остатки.' }
       };
 const reviewQueue = scoped.map((t, index) => {
         const key = String(t.id || t.fingerprint || 'legacy-' + index);
