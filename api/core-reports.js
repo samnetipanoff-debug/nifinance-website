@@ -93,8 +93,9 @@ function buildWorkbookStatements(sheets, periodFrom = '2025-01-01', periodTo = '
     const monthIndex=Number(period.slice(5))-1,base=1+monthIndex*4;
     return {period,fact:number(row.cells[base]),bank:number(row.cells[base+1]),cash:number(row.cells[base+2]),inTransit:number(row.cells[base+3])};
   })}));
-  const balanceSheet=sheets.balance.map(x=>({rowNumber:x.rowNumber,cells:x.cells||[]})).filter(x=>typeof x.cells[1]==='string'&&x.cells[1].trim()&&x.cells[1].trim()!=='Наименование');
-  const header=balanceSheet.find(row=>row.cells.slice(2).some(value=>dateOnly(value)));
+  const balanceRaw=sheets.balance.map(x=>({rowNumber:x.rowNumber,cells:x.cells||[]}));
+  const header=balanceRaw.find(row=>row.cells.slice(2).some(value=>dateOnly(value)));
+  const balanceSheet=balanceRaw.filter(x=>typeof x.cells[1]==='string'&&x.cells[1].trim()&&x.cells[1].trim()!=='Наименование');
   const dateColumns=(header?.cells||[]).map((value,index)=>({index,date:dateOnly(value)})).filter(x=>x.index>=2&&x.date);
   const requestedDate=periodTo||'2025-12-31';
   const balanceColumn=[...dateColumns].filter(x=>x.date<=requestedDate).sort((a,b)=>b.date.localeCompare(a.date))[0]||null;
