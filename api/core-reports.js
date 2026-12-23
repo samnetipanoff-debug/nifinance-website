@@ -36,6 +36,32 @@ async function ensureCoreSchema(sql) {
   await sql\`CREATE INDEX IF NOT EXISTS core_report_runs_workspace_idx ON public.core_report_runs (workspace_id, created_at DESC)\`;
 }
 
+
+function buildWorkbookStatements(sheets) {
+  if (!sheets || !Array.isArray(sheets.pnl) || !Array.isArray(sheets.cashFlow) || !Array.isArray(sheets.balance)) return null;
+  const rows = sheets.pnl.map(x => ({ rowNumber: x.rowNumber, cells: x.cells || [] }));
+  const find = label => rows.find(x => String(x.cells?.[0] || '').trim().toLowerCase() === label.toLowerCase());
+  const months = ['2025-01','2025-02','2025-03','2025-04','2025-05','2025-06','2025-07','2025-08','2025-09','2025-10','2025-11','2025-12'];
+  const metrics = [
+    ['revenue','ОБЩАЯ ВЫРУЧКА'],['costOfSales','СЕБЕСТОИМОСТЬ ОБЩАЯ'],
+    ['grossProfit','МАРЖИНАЛЬНАЯ ПРИБЫЛЬ'],['operatingProfit','Операционная прибыль'],
+    ['operatingProfitWithOther','Операционная прибыль с учетом маркетинговой выручки и прочего прихода'],
+    ['capex','КАПИТАЛЬНЫЕ ВЛОЖЕНИЯ'],['profitAfterCapex','ПРИБЫЛЬ ПОСЛЕ КАП.ВЛОЖЕНИЙ']
+  ];
+  const number = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const pnl = metrics.map(([key,label]) => {
+    const row=find(label); if(!row)return {key,label,annualPlan:null,annualFact:null,monthly:months.map(period=>({period,plan:null,fact:null}))};
+    const c=row.cells;
+    return {key,label,annualPlan:number(c[49]),annualFact:number(c[51]),
+      monthly:months.map((period,i)=>({period,plan:number(c[1+i*4]),fact:number(c[3+i*4])}))};
+  });
+  const cfRows=sheets.cashFlow.map(x=>({rowNumber:x.rowNumber,cells:x.cells||[]})).filter(x=>x.cells[0]);
+  const balanceRows=sheets.balance.map(x=>({rowNumber:x.rowNumber,cells:x.cells||[]})).filter(x=>x.cells[1]);
+  return {source:'ОПУ 2025_КЛЁВО / ДДС 2025_КЛЁВО / Баланс',period:'2025-01-01..2025-12-31',
+    sheets:{pnlRows:rows.length,cashFlowRows:cfRows.length,balanceRows:balanceRows.length},
+    pnl, cashFlow:cfRows, balance:balanceRows};
+}
+
 function validateMapping(input) {
   const code = String(input?.code || '').trim();
   const account = allowedAccounts.get(code);
@@ -166,6 +192,24 @@ export default async function handler(req, res) {
     const transactions = Array.isArray(workspace.payload.transactions) ? workspace.payload.transactions : [];
     const action = req.body?.action || 'generate';
 
+    if (action === 'import-management-workbook') {
+      const sheets = req.body?.sheets;
+      if (!sheets || !['pnl','cashFlow','balance'].every(k => Array.isArray(sheets[k]) && sheets[k].length)) {
+        return send(res, 400, { error: 'Workbook must contain ОПУ 2025_КЛЁВО, ДДС 2025_КЛЁВО and Баланс sheets.' });
+      }
+      const totalRows = ['pnl','cashFlow','balance'].reduce((n,k)=>n+sheets[k].length,0);
+      if (totalRows > 2500) return send(res, 413, { error: 'Workbook contains too many rows.' });
+      const fileName = String(req.body?.fileName || 'KLEVO management workbook').slice(0,255);
+      const key = 'klevo-management-2025';
+      await sql`INSERT INTO public.core_management_workbooks (workspace_id, workbook_key, file_name, sheets, imported_at)
+        VALUES (${workspaceId}::uuid, ${key}, ${fileName}, ${JSON.stringify(sheets)}::jsonb, NOW())
+        ON CONFLICT (workspace_id, workbook_key) DO UPDATE SET
+          file_name = EXCLUDED.file_name, sheets = EXCLUDED.sheets, imported_at = NOW()`;
+      return send(res, 200, { ok:true, fileName, totalRows,
+        sheets:{pnl:sheets.pnl.length,cashFlow:sheets.cashFlow.length,balance:sheets.balance.length},
+        importedAt:new Date().toISOString() });
+    }
+
     if (action === 'generate') {
       const mapped = applyMappings(transactions, workspace.mappingRows);
       const from = req.body?.from || '';
@@ -173,6 +217,8 @@ export default async function handler(req, res) {
       const organization = String(req.body?.organization || '');
       const scoped = organization ? mapped.filter(t => String(t.organization || '').trim() === organization) : mapped;
       const report = buildPeriodReports(scoped, { from, to });
+      const sourceRows = await sql`SELECT file_name, sheets, imported_at FROM public.core_management_workbooks WHERE workspace_id = ${workspaceId}::uuid AND workbook_key = 'klevo-management-2025' LIMIT 1`;
+      if (sourceRows[0]) report.managementSource = { fileName: sourceRows[0].file_name, importedAt: sourceRows[0].imported_at, statements: buildWorkbookStatements(sourceRows[0].sheets) };
       const reviewQueue = scoped.map((t, index) => {
         const key = String(t.id || t.fingerprint || 'legacy-' + index);
         const map = t.managementAccountOverride || null;
