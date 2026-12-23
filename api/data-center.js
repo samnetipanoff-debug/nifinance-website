@@ -245,7 +245,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const rows = await sql`SELECT workspace_id, token_hash, payload, updated_at
+    const rows = await sql`SELECT workspace_id, token_hash, updated_at
       FROM public.dc_workspaces WHERE workspace_id = ${workspaceId}::uuid LIMIT 1`;
     const workspace = rows[0];
     if (!workspace || !workspaceTokenMatches(workspace.token_hash, token)) {
@@ -261,7 +261,10 @@ export default async function handler(req, res) {
       });
     }
 
-    const currentPayload = workspace.payload || { transactions: [], rules: [] };
+    const payloadRows = (req.method === 'GET' || req.body?.action === 'load')
+      ? await sql`SELECT payload FROM public.dc_workspaces WHERE workspace_id = ${workspaceId}::uuid LIMIT 1`
+      : [];
+    const currentPayload = payloadRows[0]?.payload || { transactions: [], rules: [] };
     if (req.method === 'POST' && req.body?.action === 'load') {
       return send(res, 200, { payload: currentPayload, updatedAt: workspace.updated_at });
     }
