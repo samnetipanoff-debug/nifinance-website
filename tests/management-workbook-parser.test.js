@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { buildWorkbookStatements } from '../src/management-workbook-parser.js';
 
 test('parses full-year P&L facts and monthly cash flow from KLEVO workbook layout', () => {
-  const pnlCells = Array(54).fill(null);\n  pnlCells[0] = 'ОБЩАЯ ВЫРУЧКА'; pnlCells[3] = 31660864.42; pnlCells[7] = 19309416.6; pnlCells[51] = 437788358.4;\n  const pnl = [{ rowNumber: 10, cells: pnlCells }];
+  const pnlCells = Array(54).fill(null);
+  pnlCells[0] = 'ОБЩАЯ ВЫРУЧКА'; pnlCells[3] = 31660864.42; pnlCells[7] = 19309416.6; pnlCells[51] = 437788358.4;
+  const pnl = [{ rowNumber: 10, cells: pnlCells }];
   const cashFlow = [
     { rowNumber: 2, cells: [null, '2024-12-31T23:00:00.000Z', null, null, null, '2025-01-31T23:00:00.000Z'] },
     { rowNumber: 3, cells: ['Наименование', 'Факт', 'Банк', 'Касса', 'В пути', 'Факт'] },
