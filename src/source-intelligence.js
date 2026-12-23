@@ -44,7 +44,7 @@ export function buildSourceCatalog(transactions = [], managementSource = null) {
       sourceType: 'management_workbook', rows: statement.sheets?.pnlRows || 0,
       dateFrom: months.length ? months[0] + '-01' : '2025-01-01',
       dateTo: months.length ? months.at(-1) + '-31' : '2025-12-31',
-      currencies: ['RUB'], entities: [], accountingBases: ['management'],
+      currencies: ['RUB'], entities: [], accountingBases: ['management'], coveredMonths: months,
       capabilities: ['management_pnl_plan_fact', 'management_cash_flow_plan_fact', 'balance_sheet_as_of_date'],
       limitations: ['Management statements are authoritative only for periods/dates represented in the workbook']
     });
@@ -68,7 +68,7 @@ export function selectReportSources(catalog = [], period = {}) {
       cursor.setUTCMonth(cursor.getUTCMonth() + 1);
     }
   }
-  const managementMonths = management ? Array.from({ length: 12 }, (_, i) => '2025-' + String(i + 1).padStart(2, '0')) : [];
+  const managementMonths = management?.coveredMonths || [];
   const managementCoversPnl = Boolean(management && months.length && months.every(m => managementMonths.includes(m)));
   const managementOverlaps = Boolean(management && inRange(from, to, management.dateFrom, management.dateTo));
   const bankNames = bank.map(x => x.fileName);
