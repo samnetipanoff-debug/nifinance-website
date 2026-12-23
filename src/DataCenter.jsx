@@ -56,8 +56,9 @@ function detectSourceTypeFromText(text) {
   const aliases = {
     date: ['date','datum','дата','дата операции'],
     amount: ['amount','iznos','сумма','сумма операции'],
-    debit: ['debit','duguje','дебет','списание','расход'],
-    credit: ['credit','potrazuje','кредит','поступление','зачисление'],
+    debit: ['debit','duguje','дебет','списание','расход','outgoing','outgoing rub','outgoing amount','списано'],
+    credit: ['credit','potrazuje','кредит','поступление','зачисление','incoming','incoming rub','incoming amount','поступило'],
+    netMovement: ['net cash movement','net movement','signed amount','чистое движение денежных средств'],
     description: ['description','purpose','назначение','назначение платежа','opis','svrha'],
     counterparty: ['counterparty','beneficiary','payer','контрагент','получатель','плательщик'],
     operationType: ['operation type','transaction type','вид операции','тип операции','операция'],
@@ -68,11 +69,11 @@ function detectSourceTypeFromText(text) {
     const h = row.map(v => norm(v));
     const has = key => h.some(x => aliases[key].some(a => x === norm(a) || (norm(a).length > 3 && x.includes(norm(a)))));
     return {
-      bank: (has('date') ? 2 : 0) + ((has('debit') || has('credit')) ? 3 : 0) +
+      bank: (has('date') ? 2 : 0) + ((has('debit') || has('credit') || has('netMovement')) ? 3 : 0) +
         (has('counterparty') ? 2 : 0) + (has('description') ? 1 : 0) +
         (has('bankAccount') ? 2 : 0) + (has('operationType') ? 2 : 0),
       journal: (has('date') ? 2 : 0) + (has('description') ? 1 : 0) +
-        (has('operationType') ? 1 : 0) + (h.some(x => /дебет|кредит|debit|credit|счет|сч[её]т|account|проводк/.test(x)) ? 4 : 0),
+        (has('operationType') ? 1 : 0) + (h.some(x => /^(debit|credit) account$|^(счет|счёт) (дебета|кредита)|^(дебетовый|кредитовый) счет|проводк/.test(x)) ? 4 : 0),
       crm: (has('date') ? 1 : 0) + (has('counterparty') ? 2 : 0) +
         (h.some(x => /deal|сделк|лид|lead|client|клиент|pipeline|воронк/.test(x)) ? 4 : 0)
     };
