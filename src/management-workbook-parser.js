@@ -68,22 +68,29 @@ export function buildWorkbookStatements(sheets, periodFrom = '2025-01-01', perio
       monthly: months.map(period => {
         const index = Number(period.slice(5)) - 1;
         return { period, plan: numeric(cells[1 + index * 4]), fact: numeric(cells[3 + index * 4]) };
-      })
+      }),
+      reconciliation: fullYearSelected ? reconciliation(numeric(cells[51]), months.map(period => {
+        const index = Number(period.slice(5)) - 1;
+        return cells[3 + index * 4];
+      })) : null
     };
   });
 
   const cashFlowRows = sheets.cashFlow
     .map(row => ({ rowNumber: row.rowNumber, cells: row.cells || [] }))
     .filter(row => typeof row.cells[0] === 'string' && row.cells[0].trim() && normalizedLabel(row.cells[0]) !== 'наименование');
-  const cashFlow = cashFlowRows.map(row => ({
-    rowNumber: row.rowNumber,
-    label: String(row.cells[0]).trim(),
-    monthly: months.map(period => {
+  const cashFlow = cashFlowRows.map(row => {
+    const monthly = months.map(period => {
       const monthIndex = Number(period.slice(5)) - 1;
       const base = 1 + monthIndex * 4;
       return { period, fact: numeric(row.cells[base]), bank: numeric(row.cells[base + 1]), cash: numeric(row.cells[base + 2]), inTransit: numeric(row.cells[base + 3]) };
-    })
-  }));
+    });
+    const annual = fullYearSelected ? { fact: numeric(row.cells[49]), bank: numeric(row.cells[50]), cash: numeric(row.cells[51]), inTransit: numeric(row.cells[52]) } : null;
+    const rowReconciliation = annual ? Object.fromEntries(['fact','bank','cash','inTransit'].map(key => [
+      key, reconciliation(annual[key], monthly.map(item => item[key]))
+    ])) : null;
+    return { rowNumber: row.rowNumber, label: String(row.cells[0]).trim(), monthly, annual, reconciliation: rowReconciliation };
+  });
 
   const balanceRows = sheets.balance.map(row => ({ rowNumber: row.rowNumber, cells: row.cells || [] }));
   const header = balanceRows.find(row => normalizedLabel(row.cells[0]) === 'наименование' && row.cells.slice(1).some(value => dateOnly(value, 3)));
