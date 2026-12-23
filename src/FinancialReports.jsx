@@ -80,7 +80,6 @@ export default function FinancialReports({transactions=[]}){
   {engine.error&&<div className="mgmt-note">Core / Neon error: {engine.error}</div>}
   {workbookMessage&&<div className="mgmt-note">{workbookLoading?'Сохранение книги в Neon…':workbookMessage}</div>}
   {engine.report&&<div className="mgmt-note">Generated inside Core from Neon · {engine.mappedCount||0} approved account mappings · Run {String(engine.reportRunId||'').slice(0,8)} · {engine.generatedAt?new Date(engine.generatedAt).toLocaleString('en-US'):''}</div>}
-}
   {engine.report?.sourceAnalysis&&<div className="mgmt-detail"><h5>Source intelligence · какие документы Core выбрал для отчёта</h5>
    <p className="mgmt-note">Core сопоставляет назначение документа, покрываемый период и тип отчёта. Неподходящие по периоду источники не включаются.</p>
    <div className="mgmt-source-decisions">{[['P&L',engine.report.sourceSelection?.pnl],['Cash Flow',engine.report.sourceSelection?.cashFlow],['Balance Sheet',engine.report.sourceSelection?.balance]].filter(x=>x[1]).map(([label,item])=><article key={label}><b>{label}</b><strong>{item.selected==='management_workbook'?'Управленческая книга':item.selected==='bank_statement'?'Банковская выписка':'Источник не найден'}</strong><small>{item.basis||'—'} · {item.source||'—'}</small><p>{item.reason}</p></article>)}</div>
