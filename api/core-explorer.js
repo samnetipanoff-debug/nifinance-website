@@ -70,13 +70,93 @@ export default async function handler(req, res) {
 
     if (view === 'controls') {
       const rows = await sql`
+        WITH duplicate_keys AS (
+          SELECT COALESCE(NULLIF(BTRIM(fingerprint), ''), CONCAT_WS('|',
+            COALESCE(NULLIF(source_data->>'accountingBasis',''), NULLIF(source_data->>'basis',''), NULLIF(source_data->>'sourceBasis',''), NULLIF(source_data->>'sourceType',''), 'unknown'),
+            COALESCE(transaction_date,''), LOWER(REGEXP_REPLACE(COALESCE(counterparty_name,''), '[^[:alnum:]]+', ' ', 'g')),
+            amount::text, UPPER(COALESCE(currency,'')), LOWER(REGEXP_REPLACE(COALESCE(description,''), '[^[:alnum:]]+', ' ', 'g')),
+            LOWER(COALESCE(reference,''))
+          )) AS duplicate_key, COUNT(*)::int AS duplicate_count
+          FROM public.dc_transactions
+          WHERE workspace_id = ${workspaceId}::uuid AND transaction_date IS NOT NULL
+            AND NULLIF(BTRIM(counterparty_name),'') IS NOT NULL AND NULLIF(BTRIM(currency),'') IS NOT NULL
+          GROUP BY 1 HAVING COUNT(*) > 1
+        )
         SELECT COUNT(*)::int AS total,
           COUNT(*) FILTER (WHERE NULLIF(BTRIM(category_name),'') IS NULL OR LOWER(COALESCE(status,'')) IN ('review','needs_review'))::int AS unclassified,
-          COUNT(*) FILTER (WHERE transaction_date IS NULL OR transaction_date::text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')::int AS missing_date,
+          COUNT(*) FILTER (WHERE transaction_date IS NULL OR transaction_date::text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}
+    }
+
+    const isTreasury = view === 'treasury';
+    const countRows = await sql`
+      SELECT COUNT(*)::int AS total FROM public.dc_transactions
+      WHERE workspace_id = ${workspaceId}::uuid
+        AND (
+          (${isTreasury} AND (
+            LOWER(COALESCE(category_name,'') || ' ' || COALESCE(description,'')) ~ '(internal transfers?|own account|между своими счетами|внутренн.*перевод|перевод между собственн|собственный сч[её]т|loan|credit|займ|заем|кредит|owner contribution|owner withdrawal|equity|инвестици.*собственник|взнос собственник|дивиденд)'
+            OR LOWER(COALESCE(category_name,'')) IN ('internal transfers','loans received','loans issued','loan repayments','owner contributions','owner withdrawals','investments')
+          ))
+          OR (NOT ${isTreasury} AND (
+            NULLIF(BTRIM(category_name),'') IS NULL
+            OR LOWER(COALESCE(status,'')) IN ('review','needs_review')
+            OR NULLIF(BTRIM(source_data->>'role'),'') IS NULL
+            OR LOWER(COALESCE(source_data->>'role','')) IN ('unknown','unconfirmed')
+            OR amount=0 OR transaction_date IS NULL
+          ))
+        )
+        AND (${q} = '' OR COALESCE(counterparty_name,'') ILIKE ${pattern}
+          OR COALESCE(description,'') ILIKE ${pattern}
+          OR COALESCE(category_name,'') ILIKE ${pattern}
+          OR COALESCE(reference,'') ILIKE ${pattern})
+    `;
+    const rows = await sql`
+      SELECT transaction_key AS id, transaction_date AS date, amount, currency, direction,
+        counterparty_name AS counterparty, description, reference, category_name AS category,
+        status, confidence, source, fingerprint, source_data
+      FROM public.dc_transactions
+      WHERE workspace_id = ${workspaceId}::uuid
+        AND (
+          (${isTreasury} AND (
+            LOWER(COALESCE(category_name,'') || ' ' || COALESCE(description,'')) ~ '(internal transfers?|own account|между своими счетами|внутренн.*перевод|перевод между собственн|собственный сч[её]т|loan|credit|займ|заем|кредит|owner contribution|owner withdrawal|equity|инвестици.*собственник|взнос собственник|дивиденд)'
+            OR LOWER(COALESCE(category_name,'')) IN ('internal transfers','loans received','loans issued','loan repayments','owner contributions','owner withdrawals','investments')
+          ))
+          OR (NOT ${isTreasury} AND (
+            NULLIF(BTRIM(category_name),'') IS NULL
+            OR LOWER(COALESCE(status,'')) IN ('review','needs_review')
+            OR NULLIF(BTRIM(source_data->>'role'),'') IS NULL
+            OR LOWER(COALESCE(source_data->>'role','')) IN ('unknown','unconfirmed')
+            OR amount=0 OR transaction_date IS NULL
+          ))
+        )
+        AND (${q} = '' OR COALESCE(counterparty_name,'') ILIKE ${pattern}
+          OR COALESCE(description,'') ILIKE ${pattern}
+          OR COALESCE(category_name,'') ILIKE ${pattern}
+          OR COALESCE(reference,'') ILIKE ${pattern})
+      ORDER BY transaction_date DESC NULLS LAST, transaction_key
+      LIMIT ${pageSize} OFFSET ${offset}
+    `;
+    const items = rows.map(row => ({
+      ...(row.source_data && typeof row.source_data === 'object' ? row.source_data : {}),
+      id: row.id, date: row.date || '', amount: Number(row.amount) || 0,
+      currency: row.currency || '', direction: row.direction || '',
+      counterparty: row.counterparty || '', description: row.description || '',
+      reference: row.reference || '', category: row.category || '',
+      status: row.status || '', confidence: row.confidence || '',
+      source: row.source || '', fingerprint: row.fingerprint || ''
+    }));
+    return send(res, 200, { view, page, pageSize, total: Number(countRows[0]?.total || 0), items });
+  } catch (error) {
+    console.error('Core SQL explorer failed:', error);
+    return send(res, 500, { error: error.message || 'Core SQL explorer failed' });
+  }
+}
+)::int AS missing_date,
           COUNT(*) FILTER (WHERE NULLIF(BTRIM(counterparty_name),'') IS NULL)::int AS missing_counterparty,
           COUNT(*) FILTER (WHERE amount = 0)::int AS zero_amount,
           COUNT(*) FILTER (WHERE NULLIF(BTRIM(source_data->>'accountingBasis'),'') IS NULL AND NULLIF(BTRIM(source_data->>'basis'),'') IS NULL AND NULLIF(BTRIM(source_data->>'sourceBasis'),'') IS NULL AND NULLIF(BTRIM(source_data->>'sourceType'),'') IS NULL)::int AS missing_basis,
-          COUNT(*) FILTER (WHERE NULLIF(BTRIM(source_data->>'role'),'') IS NULL OR LOWER(COALESCE(source_data->>'role','')) IN ('unknown','unconfirmed'))::int AS missing_role
+          COUNT(*) FILTER (WHERE NULLIF(BTRIM(source_data->>'role'),'') IS NULL OR LOWER(COALESCE(source_data->>'role','')) IN ('unknown','unconfirmed'))::int AS missing_role,
+          (SELECT COUNT(*)::int FROM duplicate_keys) AS duplicate_groups,
+          (SELECT COALESCE(SUM(duplicate_count),0)::int FROM duplicate_keys) AS duplicate_records
         FROM public.dc_transactions WHERE workspace_id = ${workspaceId}::uuid
       `;
       return send(res, 200, { view, aggregates: rows[0] || {} });
