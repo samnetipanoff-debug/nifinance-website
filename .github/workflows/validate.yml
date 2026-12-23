@@ -23,6 +23,6 @@ jobs:
       - name: Run analytics unit tests
         run: npm test
       - name: Syntax-check serverless API files
-        run: node --check api/core-reports.js && node --check api/data-center.js
+        run: node --check api/core-reports.js && node --check api/core-summary.js && node --check api/data-center.js
       - name: Build site and API bundle
         run: npm run build
