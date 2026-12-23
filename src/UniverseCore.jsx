@@ -65,6 +65,10 @@ export default function UniverseCore(){
   setTab(id);setQuery('');
   if(id!=='overview'&&!detailLoaded)await loadDetails();
  };
+ const refreshSummary=async()=>{
+  if(!credentials)return;
+  try{const next=await apiSummary(credentials);setSummary(next)}catch(e){setError(e.message)}
+ };
  const primaryCurrency=currencies.length===1?currencies[0]:'';
  const detailStats=useMemo(()=>{
   const inbound=tx.filter(t=>amountOf(t)>0).reduce((s,t)=>s+amountOf(t),0);
@@ -97,7 +101,7 @@ export default function UniverseCore(){
  const saveChanges=async(indices)=>{
   if(!credentials)return;setSaving(true);setError('');setNotice('');
   try{const next={...payload,transactions:payload.transactions.map((t,i)=>{if(!indices.includes(i)||!drafts[i])return t;return {...t,...drafts[i],status:'classified',confidence:'Confirmed'}})};
-   const changed=next.transactions.filter((t,i)=>indices.includes(i));await apiSave({...next,transactions:changed},credentials);setPayload(next);setDrafts(s=>{const n={...s};indices.forEach(i=>delete n[i]);return n});setNotice('Changes saved to Neon.');}
+   const changed=next.transactions.filter((t,i)=>indices.includes(i));await apiSave({...next,transactions:changed},credentials);setPayload(next);await refreshSummary();setDrafts(s=>{const n={...s};indices.forEach(i=>delete n[i]);return n});setNotice('Changes saved to Neon.');}
   catch(e){setError(e.message)}finally{setSaving(false)}
  };
  const saveAllDrafts=()=>saveChanges(Object.keys(drafts).map(Number));
@@ -126,7 +130,7 @@ export default function UniverseCore(){
    const response=await fetch('/api/data-center',{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Id':credentials.workspaceId,'X-Workspace-Token':credentials.token},body:JSON.stringify({action:'clear-data'})});
    const raw=await response.text();let result={};try{result=raw?JSON.parse(raw):{}}catch{throw new Error('Server returned an invalid response while clearing data.')}
    if(!response.ok||!result.cleared)throw new Error(result.error||'Unable to clear Neon data.');
-   setPayload({transactions:[],rules:[],imports:[]});setDrafts({});try{localStorage.removeItem('nifinance-data-center-v1')}catch{}
+   setPayload({transactions:[],rules:[],imports:[]});setDrafts({});await refreshSummary();try{localStorage.removeItem('nifinance-data-center-v1')}catch{}
    setNotice('Imported Neon data cleared. Workspace and access credentials retained.');
   }catch(e){setError(e.message)}finally{setSaving(false)}
  };
