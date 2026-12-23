@@ -127,7 +127,7 @@ async function readWorkspace(sql, workspaceId, token, filters = {}) {
       AND (${to} = '' OR transaction_date <= ${to})
       AND (${organization} = '' OR source_data->>'organization' = ${organization})
     ORDER BY transaction_date ASC NULLS LAST, transaction_key ASC` : [];
-  if (!normalizedRows.length) {
+  if (loadTransactions && !normalizedRows.length) {
     const legacyRows = await sql`SELECT payload FROM public.dc_workspaces WHERE workspace_id = ${workspaceId}::uuid LIMIT 1`;
     payload = legacyRows[0]?.payload || payload;
   }
