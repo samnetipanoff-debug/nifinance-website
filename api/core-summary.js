@@ -31,7 +31,7 @@ export default async function handler(req,res){
   const result=await sql`
    WITH base AS (
     SELECT amount,currency,transaction_date,category_name,status,counterparty_name,
-      COALESCE(source_data->>'accountingBasis',source_data->>'basis',source_data->>'sourceBasis',source_data->>'sourceType','') AS basis,
+      COALESCE(NULLIF(source_data->>'accountingBasis',''),NULLIF(source_data->>'basis',''),NULLIF(source_data->>'sourceBasis',''),NULLIF(source_data->>'sourceType',''),'') AS basis,
       COALESCE(category_name,'') AS category,
       COALESCE(description,'') AS description,
       COALESCE(source_data->>'role','') AS role,
@@ -92,7 +92,7 @@ export default async function handler(req,res){
     'missingDate',t.missing_date,'missingCounterparty',t.missing_counterparty,'missingBasis',t.missing_basis,
     'missingRole',t.missing_role,'zeroAmount',t.zero_amount,'counterparties',t.counterparties,
     'cats',t.categories,'from',COALESCE(t.period_from,'—'),'to',COALESCE(t.period_to,'—'),
-    'currencies',COALESCE((SELECT jsonb_agg(currency ORDER BY currency) FROM currency_totals),'[]'::jsonb),
+    'currencies',COALESCE((SELECT jsonb_agg(currency ORDER BY currency) FROM currency_totals WHERE currency<>'UNSPECIFIED'),'[]'::jsonb),
     'inflowsByCurrency',COALESCE((SELECT jsonb_agg(jsonb_build_object('currency',currency,'total',inflows) ORDER BY currency) FROM currency_totals),'[]'::jsonb),
     'outflowsByCurrency',COALESCE((SELECT jsonb_agg(jsonb_build_object('currency',currency,'total',outflows) ORDER BY currency) FROM currency_totals),'[]'::jsonb),
     'lanes',jsonb_build_object(
