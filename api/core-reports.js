@@ -244,10 +244,25 @@ export default async function handler(req, res) {
         const end = dateKey(b);
         return (!start || start <= requestedTo) && (!end || end >= requestedFrom);
       };
-      const catalog = catalogRows.map(s => ({key:s.source_key,fileName:s.file_name,type:s.source_type,periodFrom:s.period_from,
-        periodTo:s.period_to,supportedReports:s.supported_reports||[],authority:s.authority,metadata:s.metadata||{},
-        importedAt:s.imported_at,selected:overlaps(s.period_from,s.period_to),
-        selectionReason:overlaps(s.period_from,s.period_to)?'Период источника пересекается с периодом отчёта.':'Источник не используется: период не пересекается с отчётом.'}));
+      // A management workbook may be used as a statement source only when it
+      // covers the entire requested period. Mere overlap must never pull a
+      // single-year workbook into multi-year or out-of-range reports.
+      const coversPeriod = (a,b) => {
+        const start = dateKey(a);
+        const end = dateKey(b);
+        return Boolean(start && end && start <= requestedFrom && end >= requestedTo);
+      };
+      const catalog = catalogRows.map(s => {
+        const selected = s.source_type === 'management_workbook'
+          ? coversPeriod(s.period_from,s.period_to)
+          : overlaps(s.period_from,s.period_to);
+        return {key:s.source_key,fileName:s.file_name,type:s.source_type,periodFrom:s.period_from,
+          periodTo:s.period_to,supportedReports:s.supported_reports||[],authority:s.authority,metadata:s.metadata||{},
+          importedAt:s.imported_at,selected,
+          selectionReason:selected
+            ? (s.source_type === 'management_workbook' ? 'Источник полностью покрывает период отчёта.' : 'Период источника пересекается с периодом отчёта.')
+            : (s.source_type === 'management_workbook' ? 'Источник не используется: управленческая книга не покрывает весь период отчёта.' : 'Источник не используется: период не пересекается с отчётом.')};
+      });
       const workbookSelected = catalog.some(s=>s.key==='klevo-management-2025' && s.selected);
       const bankRows = await sql`SELECT COUNT(*)::int AS row_count, MIN(transaction_date) AS period_from,
         MAX(transaction_date) AS period_to, ARRAY_REMOVE(ARRAY_AGG(DISTINCT currency), NULL) AS currencies
