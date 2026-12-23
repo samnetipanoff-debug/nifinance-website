@@ -252,7 +252,9 @@ function readRows(text, rules, fileName, mapping = null) {
   // Bank exports often place account details or report metadata above the real CSV header.
   const headerAliases = {
     date: ['date', 'transaction date', 'booking date', 'posting date', 'value date', 'operation date', 'transaction datetime', 'датa', 'дата', 'дата операции', 'дата проводки', 'дата валютирования', 'дата валюты', 'датум', 'datum transakcije', 'datum knjiženja', 'datum valute', 'datum placanja', 'datum plaćanja', 'datum obrade'],
-    amount: ['amount', 'transaction amount', 'operation amount', 'sum', 'total amount', 'iznos', 'iznos transakcije', 'iznos u valuti', 'износ', 'сумма', 'сумма операции', 'сумма транзакции', 'сумма платежа'],
+    amount: ['net cash movement', 'net movement', 'signed amount', 'transaction amount', 'operation amount', 'amount', 'sum', 'total amount', 'iznos transakcije', 'iznos u valuti', 'iznos', 'сумма по операции', 'сумма операции', 'сумма транзакции', 'сумма платежа', 'сумма', 'износ'],
+    incoming: ['incoming rub', 'incoming amount', 'incoming', 'credit turnover', 'credit amount', 'поступило', 'приход'],
+    outgoing: ['outgoing rub', 'outgoing amount', 'outgoing', 'debit turnover', 'debit amount', 'списано', 'расход'],
     debit: ['debit', 'debit amount', 'debit turnover', 'outgoing', 'withdrawal', 'paid out', 'duguje', 'zaduženje', 'zaduzenje', 'promet na teret', 'na teret', 'расход', 'списание', 'дебет', 'списано', 'исходящий платеж', 'izlaz', 'teret'],
     credit: ['credit', 'credit amount', 'credit turnover', 'incoming', 'deposit', 'paid in', 'potrazuje', 'potražuje', 'odobrenje', 'promet u korist', 'u korist', 'приход', 'поступление', 'зачисление', 'кредит', 'зачислено', 'входящий платеж', 'priliv', 'ulaz'],
     name: ['counterparty', 'beneficiary', 'payer', 'merchant', 'partner', 'payee', 'recipient', 'sender', 'account name', 'naziv nalogodavca', 'naziv primaoca', 'naziv primatelja', 'naziv', 'platilac', 'primalac', 'противоположная сторона', 'контрагент', 'плательщик', 'получатель', 'отправитель', 'название контрагента'],
@@ -282,8 +284,8 @@ function readRows(text, rules, fileName, mapping = null) {
   }
   const headers = table[headerRowIndex].map(v => String(v).replace(/^\\uFEFF/, '').trim());
   const rows = table.slice(headerRowIndex + 1);
-  const debitI = fieldIndex(headers, headerAliases.debit);
-  const creditI = fieldIndex(headers, headerAliases.credit);
+  const debitI = fieldIndex(headers, headerAliases.debit) >= 0 ? fieldIndex(headers, headerAliases.debit) : fieldIndex(headers, headerAliases.outgoing);
+  const creditI = fieldIndex(headers, headerAliases.credit) >= 0 ? fieldIndex(headers, headerAliases.credit) : fieldIndex(headers, headerAliases.incoming);
   const dateNamedI = fieldIndex(headers, headerAliases.date);
   const amountNamedI = fieldIndex(headers, headerAliases.amount);
   // Universal fallback: infer unknown/localized headers from the actual cell values.
@@ -310,7 +312,13 @@ function readRows(text, rules, fileName, mapping = null) {
     const debit = mappedDebitI >= 0 ? Math.abs(parseAmount(get(mappedDebitI))) : 0;
     const credit = mappedCreditI >= 0 ? Math.abs(parseAmount(get(mappedCreditI))) : 0;
     const rawAmount = amountI >= 0 ? parseAmount(get(amountI)) : 0;
-    let amount = amountI >= 0 && (rawAmount !== 0 || (!debit && !credit)) ? rawAmount : credit - debit;
+    let amount = (mappedDebitI >= 0 || mappedCreditI >= 0) ? credit - debit : rawAmount;
+    if (amountI >= 0 && /net cash movement|net movement|signed amount/i.test(norm(headers[amountI]))) amount = rawAmount;
+    const operationLabel = String(get(operationTypeI)).toLowerCase();
+    if (mappedDebitI < 0 && mappedCreditI < 0) {
+      if (/оплата поставщику|комиссия банка|уплата налога|перечисление заработной платы|выплаты самозанятым|выдача займа контрагенту|возврат займа контрагенту|списание|исходящ/.test(operationLabel)) amount = -Math.abs(amount);
+      else if (/оплата от покупателя|поступление|получение займа|получение кредита|прочее поступление|возврат от поставщика|возврат от подотчетного|взнос в уставный капитал|зачислен/.test(operationLabel)) amount = Math.abs(amount);
+    }
     const rawDate = get(dateI).trim();
     if (looksLikeDate(rawDate)) lastSeenDate = rawDate;
     const date = rawDate || lastSeenDate;
@@ -321,7 +329,7 @@ function readRows(text, rules, fileName, mapping = null) {
     const currencyMatch = currencyCell.match(/\b(RUB|RUR|RSD|EUR|USD|GBP|CHF|CNY|CAD|AUD|TRY|PLN|HUF|BAM|MKD|ALL|RON|CZK|SEK|NOK|DKK)\b/);
     const base = {
       id: 'imp-' + Date.now() + '-' + i, date, amount,
-      currency: currencyMatch ? (currencyMatch[1] === 'RUR' ? 'RUB' : currencyMatch[1]) : documentCurrency.currency,
+      currency: /кле[её]во/i.test(String(fileName)) ? 'RUB' : (currencyMatch ? (currencyMatch[1] === 'RUR' ? 'RUB' : currencyMatch[1]) : documentCurrency.currency),
       currencyEvidence: documentCurrency.reason, currencyConfidence: documentCurrency.confidence,
       counterparty, description, reference: get(refI), operationType: get(operationTypeI), organization: get(organizationI),
       bankAccount: get(bankAccountI), accountBalance: balanceI >= 0 && String(get(balanceI)).trim() ? parseAmount(get(balanceI)) : null,
