@@ -16,3 +16,11 @@
 .mgmt-source-files article>b{display:block;color:#e6f1e8;font-size:11px;margin-bottom:6px;overflow-wrap:anywhere}
 .mgmt-source-warning{margin-bottom:0}
 @media(max-width:760px){.mgmt-source-decisions,.mgmt-source-files{grid-template-columns:1fr}}
+
+.mgmt-reconciliation{margin:16px 0;padding:16px;border:1px solid rgba(255,190,90,.38);border-radius:12px;background:rgba(70,43,15,.18)}
+.mgmt-reconciliation h5{margin:0 0 7px;color:#ffd08a;font-size:13px;letter-spacing:.04em}
+.mgmt-reconciliation p{margin:0 0 10px;color:#b9aa91;font-size:11px;line-height:1.5}
+.mgmt-reconciliation table{width:100%;border-collapse:collapse;display:block;overflow-x:auto;white-space:nowrap}
+.mgmt-reconciliation th,.mgmt-reconciliation td{padding:8px 10px;border-bottom:1px solid rgba(255,210,145,.13);font-size:11px;text-align:right;font-variant-numeric:tabular-nums}
+.mgmt-reconciliation th:first-child,.mgmt-reconciliation td:first-child{text-align:left;white-space:normal;min-width:180px}
+.mgmt-reconciliation td:last-child{color:#ffd08a;font-weight:700}
