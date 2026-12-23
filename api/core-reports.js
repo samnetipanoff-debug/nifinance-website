@@ -76,12 +76,12 @@ function buildWorkbookStatements(sheets, periodFrom = '2025-01-01', periodTo = '
   const pnl = metrics.map(([key,label]) => {
     const row=find(label); if(!row)return {key,label,annualPlan:null,annualFact:null,monthly:months.map(period=>({period,plan:null,fact:null}))};
     const c=row.cells;
-    return {key,label,annualPlan:number(c[49]),annualFact:number(c[51]),
+    return {key,label,annualPlan:fullYearSelected?number(c[49]):null,annualFact:fullYearSelected?number(c[51]):null,
       monthly:months.map((period,i)=>({period,plan:number(c[1+i*4]),fact:number(c[3+i*4])}))};
   });
   const cfRows=sheets.cashFlow.map(x=>({rowNumber:x.rowNumber,cells:x.cells||[]})).filter(x=>x.cells[0]);
   const balanceRows=sheets.balance.map(x=>({rowNumber:x.rowNumber,cells:x.cells||[]})).filter(x=>x.cells[1]);
-  return {source:'ОПУ 2025_КЛЁВО / ДДС 2025_КЛЁВО / Баланс',period:'2025-01-01..2025-12-31',
+  return {source:'ОПУ 2025_КЛЁВО / ДДС 2025_КЛЁВО / Баланс',period:periodFrom+'..'+periodTo,
     sheets:{pnlRows:rows.length,cashFlowRows:cfRows.length,balanceRows:balanceRows.length},
     pnl, cashFlow:cfRows, balance:balanceRows};
 }
@@ -292,9 +292,11 @@ export default async function handler(req, res) {
           'Баланс берётся из листа баланса на отчётную дату; выписка подтверждает только денежную часть баланса при наличии остатков.',
           'Источники с непересекающимися периодами не включаются в расчёт выбранного периода.'
         ]};
-      if (sourceRows[0] && workbookSelected) report.managementSource = {fileName:sourceRows[0].file_name,importedAt:sourceRows[0].imported_at,statements:buildWorkbookStatements(sourceRows[0].sheets, requestedFrom, requestedTo)};
+      if (sourceRows[0] && workbookSelected) report.managementSource = {fileName:sourceRows[0].file_name,importedAt:sourceRows[0].imported_at,statements:selectedWorkbookStatements};
       report.managementSourceAvailable = Boolean(sourceRows[0] && workbookSelected);
-      const workbookCoversPnl = Boolean(workbookSelected && requestedFrom >= '2025-01-01' && requestedTo <= '2025-12-31');
+      const selectedWorkbookStatements = sourceRows[0] && workbookSelected ? buildWorkbookStatements(sourceRows[0].sheets, requestedFrom, requestedTo) : null;
+      const coveredRevenueMonths = selectedWorkbookStatements?.pnl?.find(x=>x.key==='revenue')?.monthly || [];
+      const workbookCoversPnl = Boolean(workbookSelected && requestedFrom >= '2025-01-01' && requestedTo <= '2025-12-31' && coveredRevenueMonths.length && coveredRevenueMonths.every(x=>x.fact!==null));
       report.sourceSelection = {
         pnl: workbookCoversPnl
           ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:'Период полностью покрыт управленческим ОПУ. Банковские платежи не дублируются в P&L.' }
@@ -303,7 +305,7 @@ export default async function handler(req, res) {
           ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:'Управленческий лист ДДС доступен за пересекающийся период; банковские движения используются отдельно для сверки.' }
           : { selected:bankSelected?'bank_statement':'unavailable', basis:bankSelected?'cash':null, source:bankSelected?'Банковские выписки / нормализованный реестр':null, reason:'Управленческий ДДС за период не найден; используется банковский реестр с кассовым базисом.' },
         balance: workbookSelected
-          ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:'Доступен лист «Баланс» за 2025 год; требуется выбрать остаток на конкретную отчётную дату.' }
+          ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:'Лист «Баланс» выбран как источник. Core должен подтвердить наличие остатка именно на отчётную дату; при отсутствии даты баланс помечается неполным.' }
           : { selected:'unavailable', basis:null, source:null, reason:'Нет подтверждённого баланса на выбранную дату. Банковские обороты не заменяют остатки.' }
       };
 const reviewQueue = scoped.map((t, index) => {
