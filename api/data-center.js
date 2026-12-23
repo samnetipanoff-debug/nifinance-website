@@ -266,9 +266,12 @@ export default async function handler(req, res) {
       return send(res, 200, { payload: currentPayload, updatedAt: workspace.updated_at });
     }
     if (req.method === 'GET') {
-      // Backfill normalized tables from existing prototype payloads before returning them.
-      await syncNormalizedData(sql, workspaceId, currentPayload);
-      return send(res, 200, { payload: currentPayload });
+      // Backfill only legacy workspaces; normalized ledgers are already the durable source.
+      const normalizedCount = await sql`SELECT COUNT(*)::int AS row_count FROM public.dc_transactions WHERE workspace_id = ${workspaceId}::uuid`;
+      if (!Number(normalizedCount[0]?.row_count || 0) && Array.isArray(currentPayload.transactions) && currentPayload.transactions.length) {
+        await syncNormalizedData(sql, workspaceId, currentPayload);
+      }
+      return send(res, 200, { payload: currentPayload, updatedAt: workspace.updated_at });
     }
 
     if (req.method === 'POST' && req.body?.action === 'clear-data') {
@@ -317,7 +320,7 @@ export default async function handler(req, res) {
       const batchJson = JSON.stringify(batch);
       const rulesJson = JSON.stringify(normalizedPayload.rules);
       const importsJson = JSON.stringify(normalizedPayload.imports);
-      await sql`UPDATE public.dc_workspaces
+      const updatedRows = await sql`UPDATE public.dc_workspaces
         SET payload = jsonb_set(
           jsonb_set(
             jsonb_set(
@@ -339,7 +342,8 @@ export default async function handler(req, res) {
           true
         ),
         updated_at = NOW()
-        WHERE workspace_id = ${workspaceId}::uuid`;
+        WHERE workspace_id = ${workspaceId}::uuid
+        RETURNING updated_at`;
       if (finalBatch) {
         for (const item of normalizedPayload.imports) {
           const importId = String(item.id || '');
@@ -394,10 +398,11 @@ export default async function handler(req, res) {
           WHERE workspace_id = ${workspaceId}::uuid AND metadata->>'importId' = ${importId}
         )`;
     }
-    await sql`UPDATE public.dc_workspaces
+    const updatedRows = await sql`UPDATE public.dc_workspaces
       SET payload = ${serialized}::jsonb, updated_at = NOW()
-      WHERE workspace_id = ${workspaceId}::uuid`;
-    return send(res, 200, { ok: true, updatedAt: new Date().toISOString(), normalized: true });
+      WHERE workspace_id = ${workspaceId}::uuid
+      RETURNING updated_at`;
+    return send(res, 200, { ok: true, updatedAt: updatedRows[0]?.updated_at || null, normalized: true });
   } catch (error) {
     console.error('Data Center request failed:', error);
     return send(res, 500, { error: 'Could not access Data Center storage' });
