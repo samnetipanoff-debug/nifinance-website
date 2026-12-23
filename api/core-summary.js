@@ -23,10 +23,10 @@ export default async function handler(req,res){
  try{
   const sql=neon(process.env.DATABASE_URL);
   await ensureSummarySchema(sql);
-  const ws=await sql`SELECT workspace_id,token_hash,updated_at FROM public.dc_workspaces WHERE workspace_id=${workspaceId}::uuid LIMIT 1`;
+  const ws=await sql`SELECT workspace_id,token_hash,updated_at::text AS updated_at FROM public.dc_workspaces WHERE workspace_id=${workspaceId}::uuid LIMIT 1`;
   const workspace=ws[0];
   if(!workspace||!workspaceTokenMatches(workspace.token_hash,token))return send(res,401,{error:'Workspace credentials were not accepted'});
-  const cached=await sql`SELECT summary FROM public.core_dashboard_aggregates WHERE workspace_id=${workspaceId}::uuid AND source_updated_at=${workspace.updated_at} LIMIT 1`;
+  const cached=await sql`SELECT summary FROM public.core_dashboard_aggregates WHERE workspace_id=${workspaceId}::uuid AND source_updated_at=${workspace.updated_at}::timestamptz LIMIT 1`;
   if(cached[0]?.summary)return send(res,200,{summary:cached[0].summary,cached:true});
   const result=await sql`
    WITH base AS (
@@ -111,7 +111,7 @@ export default async function handler(req,res){
   `;
   const summary=result[0]?.summary||{};
   await sql`INSERT INTO public.core_dashboard_aggregates(workspace_id,source_updated_at,summary,refreshed_at)
-    VALUES(${workspaceId}::uuid,${workspace.updated_at},${JSON.stringify(summary)}::jsonb,NOW())
+    VALUES(${workspaceId}::uuid,${workspace.updated_at}::timestamptz,${JSON.stringify(summary)}::jsonb,NOW())
     ON CONFLICT(workspace_id) DO UPDATE SET source_updated_at=EXCLUDED.source_updated_at,
       summary=EXCLUDED.summary,refreshed_at=NOW()`;
   return send(res,200,{summary,cached:false});
