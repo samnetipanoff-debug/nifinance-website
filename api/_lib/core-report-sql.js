@@ -67,7 +67,7 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
           WHEN COALESCE(NULLIF(s.imported_code,''),'9900')='9900' THEN CASE WHEN s.amount>=0 THEN 'income' ELSE 'expense' END
           WHEN COALESCE(NULLIF(s.imported_code,''),'9900') IN ('4000','4100','1001','1002','1003','1004','1005','1006','1007','1008','2001','2002','2003','2004','2009','2016','3003') THEN 'income'
           WHEN COALESCE(NULLIF(s.imported_code,''),'9900') IN ('1000') THEN 'transfer'
-          WHEN COALESCE(NULLIF(s.imported_code,''),'9900') IN ('1100','1300','1500','2005','2006','2007','2008') THEN CASE WHEN COALESCE(NULLIF(s.imported_code,''),'') IN ('2005','2007','2008') THEN 'financing' ELSE 'investing' END
+          WHEN COALESCE(NULLIF(s.imported_code,''),'9900') IN ('1100','1300','1500','2005','2006','2007','2008') THEN CASE WHEN COALESCE(NULLIF(s.imported_code,''),'') IN ('2005','2006','2007','2008') THEN 'financing' ELSE 'investing' END
           ELSE 'expense'
         END AS account_type,
         CASE
