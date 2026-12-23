@@ -22,5 +22,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run analytics unit tests
         run: npm test
+      - name: Syntax-check serverless API files
+        run: node --check api/core-reports.js && node --check api/data-center.js
       - name: Build site and API bundle
         run: npm run build
