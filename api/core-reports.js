@@ -99,8 +99,8 @@ async function readWorkspace(sql, workspaceId, token, filters = {}) {
   let payload = { transactions: [], rules: Array.isArray(workspace.rules) ? workspace.rules : [], imports: [] };
   const totalRows = await sql`SELECT COUNT(*)::int AS transaction_count
     FROM public.dc_transactions WHERE workspace_id = ${workspaceId}::uuid`;
-  const from = /^\\d{4}-\\d{2}-\\d{2}$/.test(String(filters.from || '')) ? String(filters.from) : '';
-  const to = /^\\d{4}-\\d{2}-\\d{2}$/.test(String(filters.to || '')) ? String(filters.to) : '';
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(String(filters.from || '')) ? String(filters.from) : '';
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(String(filters.to || '')) ? String(filters.to) : '';
   const organization = String(filters.organization || '').trim();
   const loadTransactions = filters.loadTransactions !== false;
   const normalizedRows = loadTransactions ? await sql`SELECT transaction_key, transaction_date, amount, currency, direction,
