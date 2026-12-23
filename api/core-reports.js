@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { workspaceTokenMatches, isWorkspaceId, isWorkspaceToken } from './_lib/workspace-auth.js';
 import { buildPeriodReports } from '../src/financial-reports.js';
+import { buildWorkbookStatements } from '../src/management-workbook-parser.js';
 import { MANAGEMENT_CHART, LEGACY_KBS_ACCOUNTS } from '../src/management-chart-of-accounts.js';
 
 const send = (res, status, body) => res.status(status).json(body);
@@ -59,53 +60,6 @@ async function ensureCoreSchema(sql) {
   await sql`CREATE INDEX IF NOT EXISTS core_source_registry_workspace_idx ON public.core_source_registry (workspace_id, period_from, period_to)`;
 }
 
-
-function buildWorkbookStatements(sheets, periodFrom = '2025-01-01', periodTo = '2025-12-31') {
-  if (!sheets || !Array.isArray(sheets.pnl) || !Array.isArray(sheets.cashFlow) || !Array.isArray(sheets.balance)) return null;
-  const rows = sheets.pnl.map(x => ({ rowNumber: x.rowNumber, cells: x.cells || [] }));
-  const find = label => rows.find(x => String(x.cells?.[0] || '').trim().toLowerCase() === label.toLowerCase());
-  const allMonths = ['2025-01','2025-02','2025-03','2025-04','2025-05','2025-06','2025-07','2025-08','2025-09','2025-10','2025-11','2025-12'];
-  const months = allMonths.filter(period => period + '-01' <= periodTo && period + '-31' >= periodFrom);
-  const fullYearSelected = periodFrom <= '2025-01-01' && periodTo >= '2025-12-31';
-  const number = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
-  const dateOnly = value => {
-    if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString().slice(0,10);
-    const raw = String(value ?? '').trim();
-    const match = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
-    if (match) return match[1]+'-'+match[2].padStart(2,'0')+'-'+match[3].padStart(2,'0');
-    if (typeof value === 'number' && value > 20000 && value < 80000) return new Date(Date.UTC(1899,11,30)+value*86400000).toISOString().slice(0,10);
-    return '';
-  };
-  const metrics = [
-    ['revenue','ОБЩАЯ ВЫРУЧКА'],['costOfSales','СЕБЕСТОИМОСТЬ ОБЩАЯ'],
-    ['grossProfit','МАРЖИНАЛЬНАЯ ПРИБЫЛЬ'],['operatingProfit','Операционная прибыль'],
-    ['operatingProfitWithOther','Операционная прибыль с учетом маркетинговой выручки и прочего прихода'],
-    ['capex','КАПИТАЛЬНЫЕ ВЛОЖЕНИЯ'],['profitAfterCapex','ПРИБЫЛЬ ПОСЛЕ КАП.ВЛОЖЕНИЙ']
-  ];
-  const pnl = metrics.map(([key,label]) => {
-    const row=find(label); if(!row)return {key,label,annualPlan:null,annualFact:null,monthly:months.map(period=>({period,plan:null,fact:null}))};
-    const c=row.cells;
-    return {key,label,annualPlan:fullYearSelected?number(c[49]):null,annualFact:fullYearSelected?number(c[51]):null,
-      monthly:months.map(period=>{const monthIndex=Number(period.slice(5))-1;return {period,plan:number(c[1+monthIndex*4]),fact:number(c[3+monthIndex*4])};})};
-  });
-  const cashRows=sheets.cashFlow.map(x=>({rowNumber:x.rowNumber,cells:x.cells||[]})).filter(x=>typeof x.cells[0]==='string'&&x.cells[0].trim()&&x.cells[0].trim()!=='Наименование');
-  const cashFlow=cashRows.map(row=>({rowNumber:row.rowNumber,label:String(row.cells[0]).trim(),monthly:months.map(period=>{
-    const monthIndex=Number(period.slice(5))-1,base=1+monthIndex*4;
-    return {period,fact:number(row.cells[base]),bank:number(row.cells[base+1]),cash:number(row.cells[base+2]),inTransit:number(row.cells[base+3])};
-  })}));
-  const balanceRaw=sheets.balance.map(x=>({rowNumber:x.rowNumber,cells:x.cells||[]}));
-  const header=balanceRaw.find(row=>row.cells.slice(2).some(value=>dateOnly(value)));
-  const balanceSheet=balanceRaw.filter(x=>typeof x.cells[1]==='string'&&x.cells[1].trim()&&x.cells[1].trim()!=='Наименование');
-  const dateColumns=(header?.cells||[]).map((value,index)=>({index,date:dateOnly(value)})).filter(x=>x.index>=2&&x.date);
-  const requestedDate=periodTo||'2025-12-31';
-  const balanceColumn=[...dateColumns].filter(x=>x.date<=requestedDate).sort((a,b)=>b.date.localeCompare(a.date))[0]||null;
-  const balance=balanceColumn?balanceSheet.filter(row=>row.rowNumber!==header?.rowNumber).map(row=>({rowNumber:row.rowNumber,label:String(row.cells[1]).trim(),value:number(row.cells[balanceColumn.index])})): [];
-  return {source:'ОПУ 2025_КЛЁВО / ДДС 2025_КЛЁВО / Баланс',period:periodFrom+'..'+periodTo,
-    sheets:{pnlRows:rows.length,cashFlowRows:cashFlow.length,balanceRows:balance.length},
-    pnl,cashFlow,balance,balanceAsOf:balanceColumn?.date||null,balanceRequestedDate:requestedDate,
-    balanceExactDateMatch:Boolean(balanceColumn&&balanceColumn.date===requestedDate),
-    cashFlowMonths:months};
-}
 
 function validateMapping(input) {
   const code = String(input?.code || '').trim();
