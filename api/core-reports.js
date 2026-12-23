@@ -61,11 +61,12 @@ async function ensureCoreSchema(sql) {
 }
 
 
-function buildWorkbookStatements(sheets) {
+function buildWorkbookStatements(sheets, periodFrom = '2025-01-01', periodTo = '2025-12-31') {
   if (!sheets || !Array.isArray(sheets.pnl) || !Array.isArray(sheets.cashFlow) || !Array.isArray(sheets.balance)) return null;
   const rows = sheets.pnl.map(x => ({ rowNumber: x.rowNumber, cells: x.cells || [] }));
   const find = label => rows.find(x => String(x.cells?.[0] || '').trim().toLowerCase() === label.toLowerCase());
-  const months = ['2025-01','2025-02','2025-03','2025-04','2025-05','2025-06','2025-07','2025-08','2025-09','2025-10','2025-11','2025-12'];
+  const months = ['2025-01','2025-02','2025-03','2025-04','2025-05','2025-06','2025-07','2025-08','2025-09','2025-10','2025-11','2025-12'].filter(period => period + '-01' <= periodTo && period + '-31' >= periodFrom);
+  const fullYearSelected = periodFrom <= '2025-01-01' && periodTo >= '2025-12-31';
   const metrics = [
     ['revenue','ОБЩАЯ ВЫРУЧКА'],['costOfSales','СЕБЕСТОИМОСТЬ ОБЩАЯ'],
     ['grossProfit','МАРЖИНАЛЬНАЯ ПРИБЫЛЬ'],['operatingProfit','Операционная прибыль'],
@@ -282,7 +283,7 @@ export default async function handler(req, res) {
           'Баланс берётся из листа баланса на отчётную дату; выписка подтверждает только денежную часть баланса при наличии остатков.',
           'Источники с непересекающимися периодами не включаются в расчёт выбранного периода.'
         ]};
-      if (sourceRows[0] && workbookSelected) report.managementSource = {fileName:sourceRows[0].file_name,importedAt:sourceRows[0].imported_at,statements:buildWorkbookStatements(sourceRows[0].sheets)};
+      if (sourceRows[0] && workbookSelected) report.managementSource = {fileName:sourceRows[0].file_name,importedAt:sourceRows[0].imported_at,statements:buildWorkbookStatements(sourceRows[0].sheets, requestedFrom, requestedTo)};
       report.managementSourceAvailable = Boolean(sourceRows[0] && workbookSelected);
       const sourceRows = await sql`SELECT file_name, sheets, imported_at FROM public.core_management_workbooks WHERE workspace_id = ${workspaceId}::uuid AND workbook_key = 'klevo-management-2025' LIMIT 1`;
       if (sourceRows[0]) report.managementSource = { fileName: sourceRows[0].file_name, importedAt: sourceRows[0].imported_at, statements: buildWorkbookStatements(sourceRows[0].sheets) };
