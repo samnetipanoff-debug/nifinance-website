@@ -39,7 +39,7 @@ export default async function handler(req, res) {
             STRING_AGG(DISTINCT NULLIF(source_data->>'role',''), ', ') AS roles
           FROM public.dc_transactions
           WHERE workspace_id = ${workspaceId}::uuid
-            AND (${q} = '' OR counterparty_name ILIKE ${pattern} ESCAPE '\\')
+            AND (${q} = '' OR counterparty_name ILIKE ${pattern})
           GROUP BY 1,2
         )
         SELECT *, COUNT(*) OVER()::int AS total FROM grouped
@@ -59,7 +59,7 @@ export default async function handler(req, res) {
           FROM public.dc_transactions
           WHERE workspace_id = ${workspaceId}::uuid
             AND NOT (LOWER(COALESCE(category_name,'')) ~ '(internal transfers?|loans received|loans issued|loan repayments|owner contributions|owner withdrawals|investments)')
-            AND (${q} = '' OR category_name ILIKE ${pattern} ESCAPE '\\')
+            AND (${q} = '' OR category_name ILIKE ${pattern})
           GROUP BY 1,2
         )
         SELECT *, COUNT(*) OVER()::int AS total FROM grouped
