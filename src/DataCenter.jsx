@@ -352,6 +352,49 @@ function readRows(text, rules, fileName, mapping = null) {
     } : interpreted;
   }).filter(row => Array.isArray(row.original) && row.original.some(value => String(value || '').trim() !== ''));
 }
+
+function stableImportHash(value) {
+  let hash = 2166136261;
+  const input = String(value || '');
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function prepareImportPreview(rows, sourceType, sourceName, sourceText, existingTransactions, fingerprintOf) {
+  const fileKey = stableImportHash(String(sourceName || '') + '\\n' + String(sourceText || ''));
+  const existingSourceRows = new Map(
+    existingTransactions
+      .filter(tx => tx && tx.source === sourceName && tx.sourceRowNumber !== undefined && tx.sourceRowNumber !== null)
+      .map(tx => [String(tx.sourceRowNumber), tx])
+  );
+  const legacyFingerprints = new Set(
+    existingTransactions
+      .filter(tx => tx && (tx.sourceRowNumber === undefined || tx.sourceRowNumber === null))
+      .map(fingerprintOf)
+  );
+
+  return rows.map((row, index) => {
+    const sourceRowNumber = row.sourceRowNumber ?? (index + 1);
+    const candidate = {
+      ...row,
+      id: 'src-' + fileKey + '-' + sourceRowNumber,
+      sourceType,
+      accountingBasis: SOURCE_TYPES[sourceType].basis
+    };
+    const fingerprint = fingerprintOf(candidate);
+    const existingRow = existingSourceRows.get(String(sourceRowNumber));
+    // Only the same source row is a duplicate for row-addressable imports.
+    // Identical operations on different rows are legitimate separate movements.
+    const isDuplicate = existingRow
+      ? fingerprintOf(existingRow) === fingerprint
+      : (candidate.sourceRowNumber === undefined || candidate.sourceRowNumber === null) && legacyFingerprints.has(fingerprint);
+    return { ...candidate, fingerprint, isDuplicate };
+  });
+}
+
 function normalizeFinancialPayload(payload = {}) {
   return {
     ...payload,
@@ -575,14 +618,7 @@ export default function DataCenter() {
     setImportSourceType(resolvedSourceType);
     try {
       const rows = readRows(text, rules, sourceName);
-      const seen = new Set(transactions.map(fingerprintOf));
-      setPreview(rows.map(row => {
-        const candidate = { ...row, sourceType: resolvedSourceType, accountingBasis: SOURCE_TYPES[resolvedSourceType].basis };
-        const fingerprint = fingerprintOf(candidate);
-        const isDuplicate = seen.has(fingerprint);
-        seen.add(fingerprint);
-        return { ...candidate, fingerprint, isDuplicate };
-      }));
+      setPreview(prepareImportPreview(rows, resolvedSourceType, sourceName, text, transactions, fingerprintOf));
       if (!rows.length) setError('No transaction rows were detected on this sheet. Choose another worksheet or map the columns manually.');
     } catch (parseError) {
       // AI only identifies file structure. Transaction classification stays local and separate.
@@ -606,14 +642,7 @@ export default function DataCenter() {
       if (aiMapping) {
         try {
           const rows = readRows(text, rules, sourceName, aiMapping);
-          const seen = new Set(transactions.map(fingerprintOf));
-          setPreview(rows.map(row => {
-            const candidate = { ...row, sourceType: resolvedSourceType, accountingBasis: SOURCE_TYPES[resolvedSourceType].basis };
-            const fingerprint = fingerprintOf(candidate);
-            const isDuplicate = seen.has(fingerprint);
-            seen.add(fingerprint);
-            return { ...candidate, fingerprint, isDuplicate };
-          }));
+          setPreview(prepareImportPreview(rows, resolvedSourceType, sourceName, text, transactions, fingerprintOf));
           setError('AI identified the file structure. Source type: ' + SOURCE_DETECTION[resolvedSourceType].label + '. Review the preview; operation classification remains separate.');
           return;
         } catch (aiParseError) {
@@ -686,14 +715,9 @@ export default function DataCenter() {
     if (!mappingDraft) return;
     try {
       const rows = readRows(mappingDraft.text, rules, fileName, { ...mappingDraft.mapping, headerRow: mappingDraft.headerIndex });
-      const seen = new Set(transactions.map(fingerprintOf));
-      setPreview(rows.map(row => {
-        const candidate = { ...row, sourceType: resolvedSourceType, accountingBasis: SOURCE_TYPES[resolvedSourceType].basis };
-        const fingerprint = fingerprintOf(candidate);
-        const isDuplicate = seen.has(fingerprint);
-        seen.add(fingerprint);
-        return { ...candidate, fingerprint, isDuplicate };
-      }));
+      const mappedSourceName = excelSheets.length ? fileName + ' · ' + selectedExcelSheet : fileName;
+      const resolvedSourceType = importSourceType && importSourceType !== 'auto' ? importSourceType : detectSourceTypeFromText(mappingDraft.text).type;
+      setPreview(prepareImportPreview(rows, resolvedSourceType, mappedSourceName, mappingDraft.text, transactions, fingerprintOf));
       setMappingDraft(null);
       setError('');
     } catch (e) {
@@ -717,13 +741,7 @@ export default function DataCenter() {
     };
     setSaved(s => {
       const existing = s.transactions || [];
-      const seen = new Set(existing.map(fingerprintOf));
-      const unique = accepted.filter(t => {
-        const fp = fingerprintOf(t);
-        if (seen.has(fp)) return false;
-        seen.add(fp);
-        return true;
-      });
+      const unique = accepted;
       const record = { ...importRecord, importedCount: unique.length, skippedCount: preview.length - unique.length };
       return {
         ...s,
