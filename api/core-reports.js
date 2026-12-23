@@ -313,9 +313,17 @@ export default async function handler(req, res) {
           'Баланс берётся из листа баланса на отчётную дату; выписка подтверждает только денежную часть баланса при наличии остатков.',
           'Источники с непересекающимися периодами не включаются в расчёт выбранного периода.'
         ]};
-      if (sourceRows[0] && workbookSelected) report.managementSource = {fileName:sourceRows[0].file_name,importedAt:sourceRows[0].imported_at,statements:selectedWorkbookStatements};
+      const selectedWorkbookStatements = sourceRows[0] && workbookSelected
+        ? buildWorkbookStatements(sourceRows[0].sheets, requestedFrom, requestedTo)
+        : null;
+      if (sourceRows[0] && workbookSelected) {
+        report.managementSource = {
+          fileName: sourceRows[0].file_name,
+          importedAt: sourceRows[0].imported_at,
+          statements: selectedWorkbookStatements
+        };
+      }
       report.managementSourceAvailable = Boolean(sourceRows[0] && workbookSelected);
-      const selectedWorkbookStatements = sourceRows[0] && workbookSelected ? buildWorkbookStatements(sourceRows[0].sheets, requestedFrom, requestedTo) : null;
       const coveredRevenueMonths = selectedWorkbookStatements?.pnl?.find(x=>x.key==='revenue')?.monthly || [];
       const workbookCoversPnl = Boolean(workbookSelected && requestedFrom >= '2025-01-01' && requestedTo <= '2025-12-31' && coveredRevenueMonths.length && coveredRevenueMonths.every(x=>x.fact!==null));
       const workbookCoversCashFlow = Boolean(workbookSelected && requestedFrom >= '2025-01-01' && requestedTo <= '2025-12-31' && selectedWorkbookStatements?.cashFlow?.length);
