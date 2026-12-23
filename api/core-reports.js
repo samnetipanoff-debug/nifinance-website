@@ -71,7 +71,7 @@ function buildWorkbookStatements(sheets, periodFrom = '2025-01-01', periodTo = '
   const dateOnly = value => {
     if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString().slice(0,10);
     const raw = String(value ?? '').trim();
-    const match = raw.match(/^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})/);
+    const match = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
     if (match) return match[1]+'-'+match[2].padStart(2,'0')+'-'+match[3].padStart(2,'0');
     if (typeof value === 'number' && value > 20000 && value < 80000) return new Date(Date.UTC(1899,11,30)+value*86400000).toISOString().slice(0,10);
     return '';
