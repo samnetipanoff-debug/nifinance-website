@@ -26,8 +26,8 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
         COALESCE(m.account_code, '') AS mapped_code,
         m.account_name AS mapped_name, m.account_type AS mapped_type, m.activity AS mapped_activity,
         CASE
-          WHEN COALESCE(t.transaction_date, t.source_data->>'date', '') ~ '^\\d{4}-\\d{2}-\\d{2}' THEN substring(COALESCE(t.transaction_date, t.source_data->>'date') from 1 for 10)::date
-          WHEN COALESCE(t.transaction_date, t.source_data->>'date', '') ~ '^\\d{1,2}[.]\\d{1,2}[.]\\d{4}$' THEN to_date(COALESCE(t.transaction_date, t.source_data->>'date'), 'DD.MM.YYYY')
+          WHEN COALESCE(t.transaction_date, t.source_data->>'date', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN substring(COALESCE(t.transaction_date, t.source_data->>'date') from 1 for 10)::date
+          WHEN COALESCE(t.transaction_date, t.source_data->>'date', '') ~ '^[0-9]{1,2}[.][0-9]{1,2}[.][0-9]{4}$' THEN to_date(COALESCE(t.transaction_date, t.source_data->>'date'), 'DD.MM.YYYY')
           ELSE NULL
         END AS report_date
       FROM public.dc_transactions t
