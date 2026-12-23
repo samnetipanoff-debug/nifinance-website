@@ -69,6 +69,26 @@ export function mapManagementAccount(transaction = {}) {
     return result(String(override.code), String(override.name), String(override.type),
       String(override.activity || 'operating'), 'rule');
   }
+  // Preserve an explicit management classification supplied by a reviewed source workbook.
+  const importedCode = String(transaction.managementAccountCode || transaction.managementAccount || '').trim();
+  if (/^[0-9]{3,4}$/.test(importedCode)) {
+    const account = [...MANAGEMENT_CHART, ...LEGACY_KBS_ACCOUNTS].find(item => String(item.code) === importedCode);
+    const status = String(transaction.pnlStatus || '').trim().toLowerCase();
+    const activityText = String(transaction.cashFlowActivity || '').trim().toLowerCase();
+    const activity = /financ/.test(activityText) ? 'financing'
+      : /invest/.test(activityText) ? 'investing'
+      : /transfer/.test(activityText) ? 'transfers' : 'operating';
+    const category = String(transaction.managementCategory || '').trim();
+    const excluded = /^excluded/.test(status);
+    const amount = Number(transaction.amount) || 0;
+    let type = account?.type || (amount >= 0 ? 'income' : 'expense');
+    if (excluded) type = activity === 'transfers' ? 'transfer' : 'non_pnl';
+    else if (importedCode === '4000' && /refund|возврат/i.test(category + ' ' + operationOf(transaction))) type = 'income_adjustment';
+    else if (importedCode === '9900') type = amount >= 0 ? 'income' : 'expense';
+    const name = importedCode === '9900' ? (account?.name || 'Unclassified transactions — provisional')
+      : (account?.name || category || 'Management account ' + importedCode);
+    return result(importedCode, name, type, activity, importedCode === '9900' ? 'fallback' : 'rule');
+  }
   // Bank operation type is stronger evidence than an imported or manually assigned account code.
   // This prevents loans, owner movements, deposits and internal transfers from becoming P&L revenue/expense.
   if (operation.includes('поступление по платежным картам')) return result('4000','Sales revenue','income');
