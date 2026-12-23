@@ -116,13 +116,15 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
         ) AS eliminated
       FROM scoped GROUP BY currency
     ), pnl_group AS (
-      SELECT currency, account_code AS code, account_name AS name, account_type AS type,
+      SELECT currency, account_code AS code,
+        (ARRAY_AGG(account_name ORDER BY report_date,transaction_key))[1] AS name,
+        (ARRAY_AGG(account_type ORDER BY report_date,transaction_key))[1] AS type,
         SUM(CASE WHEN account_type='income_adjustment' THEN amount WHEN amount>0 THEN amount ELSE 0 END) AS income_raw,
         SUM(CASE WHEN account_type<>'income_adjustment' AND amount<0 THEN ABS(amount) ELSE 0 END) AS expenses_raw,
         COUNT(*)::int AS count, BOOL_OR(is_fallback) AS provisional
       FROM scoped
       WHERE NOT is_transfer AND NOT is_financing AND NOT is_investing AND NOT is_non_pnl AND amount<>0
-      GROUP BY currency,account_code,account_name,account_type
+      GROUP BY currency,account_code
     ), pnl_rows AS (
       SELECT p.currency,p.code,p.name,p.type,
         GREATEST(0,p.income_raw-CASE WHEN p.code='4100' THEN COALESCE(e.eliminated,0) ELSE 0 END) AS income,
