@@ -11,7 +11,7 @@ test('SQL explorer uses PostgreSQL-compatible ILIKE predicates without invalid E
 });
 
 test('SQL explorer keeps user search text parameterized', () => {
-  assert.match(source, /const pattern = '%' \\+ q \\+ '%'/);
+  assert.match(source, /const pattern = '%' \+ q \+ '%'/);
   assert.ok(source.includes('COALESCE(description,\'\') ILIKE ${pattern}'));
   assert.ok(source.includes('COALESCE(reference,\'\') ILIKE ${pattern}'));
   assert.equal(source.includes('${q} ILIKE'), false);
