@@ -35,6 +35,14 @@ async function ensureCoreSchema(sql) {
   )\`;
   await sql\`CREATE INDEX IF NOT EXISTS core_report_runs_workspace_idx ON public.core_report_runs (workspace_id, created_at DESC)\`;
 
+  await sql\`CREATE TABLE IF NOT EXISTS public.core_management_workbooks (
+    workspace_id UUID NOT NULL REFERENCES public.dc_workspaces(workspace_id) ON DELETE CASCADE,
+    workbook_key TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    sheets JSONB NOT NULL,
+    imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (workspace_id, workbook_key)
+  )\`;
   await sql\`CREATE TABLE IF NOT EXISTS public.core_source_registry (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace_id UUID NOT NULL REFERENCES public.dc_workspaces(workspace_id) ON DELETE CASCADE,
