@@ -101,7 +101,7 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
       SELECT jsonb_build_object(
         'from', (SELECT date_from::text FROM bounds), 'to', (SELECT date_to::text FROM bounds),
         'periodCount', COUNT(*),
-        'currencies', COALESCE(jsonb_agg(DISTINCT currency) FILTER (WHERE currency IS NOT NULL),'[]'::jsonb),
+        'currencies', COALESCE(jsonb_agg(DISTINCT currency ORDER BY currency) FILTER (WHERE currency IS NOT NULL),'[]'::jsonb),
         'fallbackCount', COUNT(*) FILTER (WHERE is_fallback),
         'unclassifiedCount', COUNT(*) FILTER (WHERE is_fallback),
         'pnlIncludedCount', COUNT(*) FILTER (WHERE NOT is_transfer AND NOT is_financing AND NOT is_investing AND NOT is_non_pnl AND amount<>0),
@@ -129,13 +129,18 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
         GREATEST(0,p.expenses_raw-CASE WHEN p.code='6100' THEN COALESCE(e.eliminated,0) ELSE 0 END) AS expenses,
         p.count,p.provisional
       FROM pnl_group p LEFT JOIN elimination e USING(currency)
-    ), pnl_totals AS (
+    ), pnl_totals_calc AS (
       SELECT currency, SUM(income) AS income,
         CASE WHEN COUNT(*) FILTER (WHERE code='5000')>0 THEN SUM(expenses) FILTER (WHERE code='5000') ELSE NULL END AS cost_of_sales,
         CASE WHEN COUNT(*) FILTER (WHERE code='8000')>0 THEN SUM(expenses) FILTER (WHERE code='8000') ELSE NULL END AS finance_costs,
         CASE WHEN COUNT(*) FILTER (WHERE code='9000')>0 THEN SUM(expenses) FILTER (WHERE code='9000') ELSE NULL END AS tax,
         SUM(expenses) AS expenses
       FROM pnl_rows GROUP BY currency
+    ), pnl_totals AS (
+      SELECT c.currency, COALESCE(p.income,0) AS income, p.cost_of_sales,
+        p.finance_costs, p.tax, COALESCE(p.expenses,0) AS expenses
+      FROM (SELECT DISTINCT currency FROM scoped) c
+      LEFT JOIN pnl_totals_calc p USING(currency)
     ), pnl_totals_json AS (
       SELECT jsonb_agg(jsonb_build_object(
         'currency',currency,'income',income,'costOfSales',cost_of_sales,
