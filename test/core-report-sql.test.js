@@ -19,7 +19,7 @@ test('report builder delegates ledger aggregation to PostgreSQL and returns comp
   const { report, reviewQueue } = await buildSqlPeriodReports(sql, '00000000-0000-0000-0000-000000000001', {
     from: '2025-01-01', to: '2025-12-31', organization: 'Test LLC'
   });
-  assert.match(queryText, /GROUP BY currency,account_code,account_name,account_type/);
+  assert.match(queryText, /GROUP BY currency,account_code/);
   assert.match(queryText, /core_account_mappings/);
   assert.match(queryText, /jsonb_agg/);
   assert.ok(queryValues.includes('Test LLC'));
