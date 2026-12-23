@@ -96,7 +96,7 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
           WHEN s.mapped_type IS NOT NULL THEN s.mapped_type
           WHEN lower(s.pnl_status) LIKE 'excluded%' THEN CASE WHEN lower(s.cash_flow_activity) LIKE '%transfer%' THEN 'transfer' ELSE 'non_pnl' END
           WHEN s.account_code='4000' AND (lower(s.operation_type)='возврат покупателю' OR lower(s.management_category || ' ' || s.operation_type) ~ '(refund|возврат)') THEN 'income_adjustment'
-          WHEN lower(s.operation_type)='возврат от поставщика' THEN 'non_pnl'
+          WHEN lower(s.operation_type) IN ('возврат от поставщика','перечисление подотчетному лицу','возврат от подотчетного лица') THEN 'non_pnl'
           WHEN s.account_code='9900' THEN CASE WHEN s.amount>=0 AND lower(s.operation_type)<>'возврат от поставщика' THEN 'income' ELSE 'expense' END
           WHEN s.account_code IN ('4000','4100','1001','1002','1003','1004','1005','1006','1007','1008','2001','2002','2003','2004','2009','2016','3003') THEN 'income'
           WHEN s.account_code IN ('1000') THEN 'transfer'
@@ -111,6 +111,7 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
           WHEN s.account_code IN ('2005','2006','2007','2008','2300','2500','3000','3100') THEN 'financing'
           WHEN s.account_code IN ('1100','1300','1500','2001','2002','2003','2004','2009','3003') THEN 'investing'
           WHEN s.account_code='1000' THEN 'transfers'
+          WHEN lower(s.operation_type) IN ('перечисление подотчетному лицу','возврат от подотчетного лица') THEN 'operating'
           ELSE 'operating'
         END AS activity
       FROM coded s
@@ -120,7 +121,7 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
         (c.account_type='financing' OR c.activity='financing') AS is_financing,
         (c.account_type='investing' OR c.activity='investing') AS is_investing,
         (c.account_type='non_pnl') AS is_non_pnl,
-        (c.mapped_code='' AND c.account_code='9900') AS is_fallback
+        (c.mapped_code='' AND c.account_code='9900' AND lower(c.operation_type)<>'возврат от поставщика') AS is_fallback
       FROM classified c
     ), bounds AS (
       SELECT COALESCE(NULLIF(${requestedFrom},'')::date, MIN(report_date)) AS date_from,
@@ -227,7 +228,7 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
       )) AS value
       FROM (
         SELECT * FROM scoped
-        WHERE mapped_code='' AND (account_code='9900' OR lower(category) ~ '(unclassified|needs review|не определено|требует проверки)')
+        WHERE mapped_code='' AND account_type<>'non_pnl' AND (account_code='9900' OR lower(category) ~ '(unclassified|needs review|не определено|требует проверки)')
         ORDER BY report_date,transaction_key LIMIT 500
       ) q
     )
