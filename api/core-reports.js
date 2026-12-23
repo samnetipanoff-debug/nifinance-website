@@ -376,10 +376,16 @@ const reviewQueue = scoped.map((t, index) => {
         VALUES (${workspaceId}::uuid, 'management', ${report.from || null}::date, ${report.to || null}::date,
           ${organization || null}, ${report.periodCount || 0}, ${JSON.stringify(report)}::jsonb)
         RETURNING id, created_at`;
+      const organizationRows = await sql`SELECT DISTINCT NULLIF(BTRIM(source_data->>'organization'), '') AS name
+        FROM public.dc_transactions
+        WHERE workspace_id = ${workspaceId}::uuid
+          AND NULLIF(BTRIM(source_data->>'organization'), '') IS NOT NULL
+        ORDER BY name`;
       return send(res, 200, {
         report, reportRunId: inserted[0]?.id, generatedAt: inserted[0]?.created_at,
         source: workspace.dataSource, transactionCount: workspace.transactionCount,
         mappedCount: workspace.mappingRows.filter(m => m.approved).length,
+        organizations: organizationRows.map(row => row.name),
         aiAvailable: Boolean(process.env.OPENROUTER_API_KEY),
         reviewQueue
       });
