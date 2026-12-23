@@ -14,7 +14,8 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
         COALESCE(NULLIF(t.category_name,''), NULLIF(t.source_data->>'category',''), '') AS category,
         COALESCE(NULLIF(t.source_data->>'operationType',''), '') AS operation_type,
         COALESCE(NULLIF(t.source_data->>'accountingBasis',''), NULLIF(t.source_data->>'basis',''), NULLIF(t.source_data->>'sourceBasis',''), NULLIF(t.source_data->>'sourceType',''), '') AS accounting_basis,
-        COALESCE(NULLIF(t.source_data->>'managementAccountCode',''), NULLIF(t.source_data->>'managementAccount',''), NULLIF(t.source_data->>'kbsCode',''), NULLIF(t.source_data->>'accountCode',''), '') AS imported_code,
+        COALESCE(NULLIF(t.source_data->>'managementAccountCode',''), NULLIF(t.source_data->>'managementAccount',''), '') AS imported_code,
+        COALESCE(NULLIF(t.source_data->>'kbsCode',''), NULLIF(t.source_data->>'accountCode',''), NULLIF(t.source_data->>'code',''), '') AS legacy_code,
         COALESCE(t.source_data->>'pnlStatus', '') AS pnl_status,
         COALESCE(t.source_data->>'cashFlowActivity', '') AS cash_flow_activity,
         COALESCE(t.source_data->>'managementCategory', '') AS management_category,
@@ -41,7 +42,36 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
         AND (${organization}='' OR BTRIM(COALESCE(t.source_data->>'organization',''))=${organization})
     ), classified AS (
       SELECT s.*,
-        COALESCE(NULLIF(s.mapped_code,''), NULLIF(s.imported_code,''), '9900') AS account_code,
+        COALESCE(NULLIF(s.mapped_code,''), NULLIF(s.imported_code,''), CASE
+          WHEN lower(s.operation_type) LIKE '%поступление по платежным картам%' THEN '4000'
+          WHEN lower(s.operation_type)='оплата от покупателя' AND lower(s.description) ~ 'аренд' THEN '4100'
+          WHEN lower(s.operation_type)='оплата от покупателя' THEN '4000'
+          WHEN lower(s.operation_type)='возврат покупателю' THEN '4000'
+          WHEN lower(s.operation_type)='возврат от поставщика' THEN '9900'
+          WHEN lower(s.operation_type)='перечисление заработной платы' THEN '6000'
+          WHEN lower(s.operation_type)='выплаты самозанятым по реестру' THEN '6300'
+          WHEN lower(s.operation_type)='комиссия банка' THEN '6500'
+          WHEN lower(s.operation_type)='уплата налога' THEN '9000'
+          WHEN lower(s.operation_type) IN ('получение займа от контрагента','получение кредита в банке','возврат займа контрагенту') THEN '2300'
+          WHEN lower(s.operation_type)='выдача займа контрагенту' THEN '1100'
+          WHEN lower(s.operation_type) IN ('взнос в уставный капитал','личные средства предпринимателя') THEN '3000'
+          WHEN lower(s.operation_type) IN ('перевод на другой счет организации','перевод с другого счета','инкассация') THEN '1000'
+          WHEN lower(s.operation_type)='депозит' THEN '1300'
+          WHEN lower(s.operation_type) IN ('перечисление подотчетному лицу','возврат от подотчетного лица') THEN '1300'
+          WHEN lower(s.operation_type)='прочее поступление' THEN '4100'
+          WHEN lower(s.operation_type)='оплата поставщику' AND lower(concat_ws(' ',s.description,s.counterparty,s.category)) ~ '(продукт|питан|мяс|рыб|морепродукт|алкогол|вино|пив|напит|кофе|чай|сироп|овощ|фрукт|сыр|молоч|хлеб|бакале|кревет|лосос|мидии|барабул|имбир|масл|сахар|кондитер|десерт|сок)' THEN '5000'
+          WHEN lower(s.operation_type)='оплата поставщику' AND lower(concat_ws(' ',s.description,s.counterparty,s.category)) ~ '(процент|interest)' THEN '8000'
+          WHEN lower(s.operation_type)='оплата поставщику' AND lower(concat_ws(' ',s.description,s.counterparty,s.category)) ~ '(роялти|паушальн|коммерческ.{0,20}концесс|франшиз)' THEN '6900'
+          WHEN lower(s.operation_type)='оплата поставщику' AND lower(concat_ws(' ',s.description,s.counterparty,s.category)) ~ '(строитель|строймат|оборудован|мебел|стул|стол|кухн|вентиляц|кондиц|светильник|электромат|конструкц|потол|дизайн.проект|земельн|недвижим|купли.продажи|навес|окн|двер|плитк|керамогранит|монтаж|интерьер|капитальн|сантех|обшив|каркас|смр|отделоч|забор|поликарбонат|алюминиев|композит|экран|вывеск|озеленен|ковр|кашпо|декор|аквакомплекс|винный шкаф|посуд|тарел|скатерт|текстиль|пекарн|печь|холодиль|морозиль|система охлажд|сигнализац|пожарн|огнезащ|система безопас|освещени|профил|инженерн|материал|договор подряда|предоплат.{0,30}договор|аванс.{0,30}договор|производств.{0,30}монтаж|выполнен.{0,30}работ|общестрой|архитектурн|изделия из дерева)' THEN '1500'
+          WHEN lower(s.operation_type)='оплата поставщику' AND lower(concat_ws(' ',s.description,s.counterparty,s.category)) ~ '(аренд|коммунал|электроэнерг|водоснабж|газоснабж|тко|вывоз отход|связь|интернет|прачеч|стирк|уборк|охрана)' THEN '6100'
+          WHEN lower(s.operation_type)='оплата поставщику' AND lower(concat_ws(' ',s.description,s.counterparty,s.category)) ~ '(реклам|маркет|smm|продвиж|headhunter|таргет|пост|рейтинг)' THEN '6200'
+          WHEN lower(s.operation_type)='оплата поставщику' AND lower(concat_ws(' ',s.description,s.counterparty,s.category)) ~ '(лицензи|программ|облачн|iiko|сайт|хостинг|подписк)' THEN '6400'
+          WHEN lower(s.operation_type)='оплата поставщику' AND lower(concat_ws(' ',s.description,s.counterparty,s.category)) ~ '(доставк|перевоз|транспорт|топлив|бензин|гсм|такси|курьер|авиабилет|командиров|проживан)' THEN '6700'
+          WHEN lower(s.operation_type)='оплата поставщику' AND lower(concat_ws(' ',s.description,s.counterparty,s.category)) ~ '(канцеляр|хозтовар|бумаг|картридж|офис|почтов|периодик|салфет|пакет)' THEN '6800'
+          WHEN lower(s.operation_type)='оплата поставщику' AND lower(concat_ws(' ',s.description,s.counterparty,s.category)) ~ '(услуг|консультац|юридическ|бухгалтер|аудит|нотари|проектн|разработк|обслуживан|работы по договор)' THEN '6300'
+          WHEN lower(s.operation_type)='оплата поставщику' THEN '9900'
+          ELSE NULLIF(s.legacy_code,'')
+        END, '9900') AS account_code,
         COALESCE(s.mapped_name,
           CASE COALESCE(NULLIF(s.mapped_code,''), NULLIF(s.imported_code,''), '9900')
             WHEN '4000' THEN 'Sales revenue' WHEN '4100' THEN 'Other operating income'
@@ -63,11 +93,12 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
         CASE
           WHEN s.mapped_type IS NOT NULL THEN s.mapped_type
           WHEN lower(s.pnl_status) LIKE 'excluded%' THEN CASE WHEN lower(s.cash_flow_activity) LIKE '%transfer%' THEN 'transfer' ELSE 'non_pnl' END
-          WHEN COALESCE(NULLIF(s.imported_code,''),'9900')='4000' AND lower(s.management_category || ' ' || s.operation_type) ~ '(refund|возврат)' THEN 'income_adjustment'
-          WHEN COALESCE(NULLIF(s.imported_code,''),'9900')='9900' THEN CASE WHEN s.amount>=0 THEN 'income' ELSE 'expense' END
-          WHEN COALESCE(NULLIF(s.imported_code,''),'9900') IN ('4000','4100','1001','1002','1003','1004','1005','1006','1007','1008','2001','2002','2003','2004','2009','2016','3003') THEN 'income'
-          WHEN COALESCE(NULLIF(s.imported_code,''),'9900') IN ('1000') THEN 'transfer'
-          WHEN COALESCE(NULLIF(s.imported_code,''),'9900') IN ('1100','1300','1500','2005','2006','2007','2008') THEN CASE WHEN COALESCE(NULLIF(s.imported_code,''),'') IN ('2005','2006','2007','2008') THEN 'financing' ELSE 'investing' END
+          WHEN COALESCE(NULLIF(s.imported_code,''),NULLIF(s.legacy_code,''),'')='4000' AND (lower(s.operation_type)='возврат покупателю' OR lower(s.management_category || ' ' || s.operation_type) ~ '(refund|возврат)') THEN 'income_adjustment'
+          WHEN lower(s.operation_type)='возврат от поставщика' THEN 'non_pnl'
+          WHEN COALESCE(NULLIF(s.imported_code,''),NULLIF(s.legacy_code,''),CASE WHEN lower(s.operation_type)='возврат от поставщика' THEN '9900' END,'9900')='9900' THEN CASE WHEN s.amount>=0 AND lower(s.operation_type)<>'возврат от поставщика' THEN 'income' ELSE 'expense' END
+          WHEN COALESCE(NULLIF(s.imported_code,''),NULLIF(s.legacy_code,''),CASE WHEN lower(s.operation_type) IN ('оплата от покупателя','возврат покупателю','прочее поступление') THEN CASE WHEN lower(s.operation_type)='оплата от покупателя' AND lower(s.description) ~ 'аренд' THEN '4100' ELSE '4000' END END,'9900') IN ('4000','4100','1001','1002','1003','1004','1005','1006','1007','1008','2001','2002','2003','2004','2009','2016','3003') THEN 'income'
+          WHEN COALESCE(NULLIF(s.imported_code,''),NULLIF(s.legacy_code,''),CASE WHEN lower(s.operation_type) IN ('перевод на другой счет организации','перевод с другого счета','инкассация') THEN '1000' END,'9900') IN ('1000') THEN 'transfer'
+          WHEN COALESCE(NULLIF(s.imported_code,''),NULLIF(s.legacy_code,''),CASE WHEN lower(s.operation_type) IN ('выдача займа контрагенту','депозит','перечисление подотчетному лицу','возврат от подотчетного лица') THEN '1100' END,'9900') IN ('1100','1300','1500','2005','2006','2007','2008') THEN CASE WHEN COALESCE(NULLIF(s.imported_code,''),NULLIF(s.legacy_code,''),'') IN ('2005','2006','2007','2008') OR lower(s.operation_type) IN ('получение займа от контрагента','получение кредита в банке','возврат займа контрагенту') THEN 'financing' ELSE 'investing' END
           ELSE 'expense'
         END AS account_type,
         CASE
