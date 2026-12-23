@@ -1,6 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { workspaceTokenMatches, isWorkspaceId, isWorkspaceToken } from './_lib/workspace-auth.js';
-import { buildPeriodReports } from '../src/financial-reports.js';
+import { buildSqlPeriodReports } from './_lib/core-report-sql.js';
 import { buildWorkbookStatements } from '../src/management-workbook-parser.js';
 import { MANAGEMENT_CHART, LEGACY_KBS_ACCOUNTS } from '../src/management-chart-of-accounts.js';
 
@@ -231,7 +231,7 @@ export default async function handler(req, res) {
       from: action === 'generate' ? req.body?.from : '',
       to: action === 'generate' ? req.body?.to : '',
       organization: action === 'generate' ? req.body?.organization : '',
-      loadTransactions: action === 'generate' || action === 'ai-suggest'
+      loadTransactions: action === 'ai-suggest'
     });
     if (!workspace) return send(res, 401, { error: 'Workspace credentials were not accepted' });
     const transactions = Array.isArray(workspace.payload.transactions) ? workspace.payload.transactions : [];
@@ -265,13 +265,11 @@ export default async function handler(req, res) {
     }
 
     if (action === 'generate') {
-      const mapped = applyMappings(transactions, workspace.mappingRows);
       const from = req.body?.from || '';
       const to = req.body?.to || '';
       const organization = String(req.body?.organization || '');
-      const scoped = organization ? mapped.filter(t => String(t.organization || '').trim() === organization) : mapped;
-
-      const report = buildPeriodReports(scoped, { from, to });
+      const { report, reviewQueue } = await buildSqlPeriodReports(sql, workspaceId, { from, to, organization });
+      report.accountChart = accountList;
       const sourceRows = await sql`SELECT file_name, sheets, imported_at FROM public.core_management_workbooks WHERE workspace_id = ${workspaceId}::uuid AND workbook_key = 'klevo-management-2025' LIMIT 1`;
       const catalogRows = await sql`SELECT source_key, file_name, source_type, period_from, period_to, supported_reports, authority, metadata, imported_at
         FROM public.core_source_registry WHERE workspace_id = ${workspaceId}::uuid ORDER BY imported_at DESC`;
@@ -363,14 +361,6 @@ export default async function handler(req, res) {
           ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:selectedWorkbookStatements.balanceExactDateMatch?'Взят управленческий баланс на точную отчётную дату '+selectedWorkbookStatements.balanceAsOf+'.':'Взят последний доступный управленческий баланс на '+selectedWorkbookStatements.balanceAsOf+' до запрошенной даты '+selectedWorkbookStatements.balanceRequestedDate+'; дата несовпадения явно отмечена.' }
           : { selected:'unavailable', basis:null, source:null, reason:'В листе «Баланс» нет подтверждённого остатка на дату до конца выбранного периода. Банковские обороты не заменяют остатки.' }
       };
-const reviewQueue = scoped.map((t, index) => {
-        const key = String(t.id || t.fingerprint || 'legacy-' + index);
-        const map = t.managementAccountOverride || null;
-        return { transactionId: key, date: t.date || '', amount: Number(t.amount) || 0, currency: t.currency || '',
-          counterparty: t.counterparty || '', operationType: t.operationType || '', description: t.description || '',
-          accountCode: map?.code || t.managementAccountCode || '', approved: Boolean(map), category: t.category || '' };
-      }).filter(t => !t.approved && (!t.accountCode || t.accountCode === '9900' || /unclassified|needs review|не определено|требует проверки/i.test(t.category)))
-        .slice(0, 500);
       const inserted = await sql`INSERT INTO public.core_report_runs
         (workspace_id, report_type, period_from, period_to, entity_filter, transaction_count, report_data)
         VALUES (${workspaceId}::uuid, 'management', ${report.from || null}::date, ${report.to || null}::date,
