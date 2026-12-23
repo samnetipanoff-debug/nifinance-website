@@ -87,7 +87,7 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
         (c.account_type='financing' OR c.activity='financing') AS is_financing,
         (c.account_type='investing' OR c.activity='investing') AS is_investing,
         (c.account_type='non_pnl') AS is_non_pnl,
-        (c.account_code='9900') AS is_fallback
+        (c.mapped_code='' AND c.account_code='9900') AS is_fallback
       FROM classified c
     ), bounds AS (
       SELECT COALESCE(NULLIF(${requestedFrom},'')::date, MIN(report_date)) AS date_from,
