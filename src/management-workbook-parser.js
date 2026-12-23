@@ -30,6 +30,17 @@ function dateOnly(value, utcOffsetHours = 0) {
 
 const normalizedLabel = value => String(value ?? '').trim().toLocaleLowerCase('ru-RU').replace(/\s+/g, ' ');
 const inPeriod = (month, from, to) => month + '-01' <= to && month + '-31' >= from;
+const sumNumeric = values => {
+  const parsed = values.map(numeric).filter(value => value !== null);
+  return parsed.length ? parsed.reduce((sum, value) => sum + value, 0) : null;
+};
+const reconciliation = (annual, monthly) => {
+  const monthlySum = sumNumeric(monthly);
+  return annual === null || monthlySum === null ? null : {
+    annual, monthlySum, variance: annual - monthlySum,
+    balanced: Math.abs(annual - monthlySum) <= 0.05
+  };
+};
 
 export function buildWorkbookStatements(sheets, periodFrom = '2025-01-01', periodTo = '2025-12-31') {
   if (!sheets || !['pnl', 'cashFlow', 'balance'].every(key => Array.isArray(sheets[key]))) return null;
@@ -87,11 +98,20 @@ export function buildWorkbookStatements(sheets, periodFrom = '2025-01-01', perio
       .map(row => ({ rowNumber: row.rowNumber, label: String(row.cells[0]).trim(), value: numeric(row.cells[balanceColumn.index]) }))
     : [];
 
+  const balanceMetric = label => balance.find(row => normalizedLabel(row.label) === normalizedLabel(label))?.value ?? null;
+  const assetsTotal = balanceMetric('Итого актив');
+  const liabilitiesTotal = balanceMetric('Итого пассив');
+  const balanceDifference = assetsTotal === null || liabilitiesTotal === null ? null : assetsTotal - liabilitiesTotal;
   return {
     source: 'ОПУ 2025_КЛЁВО / ДДС 2025_КЛЁВО / Баланс',
     period: periodFrom + '..' + periodTo,
     sheets: { pnlRows: pnlRows.length, cashFlowRows: cashFlow.length, balanceRows: balance.length },
     pnl, cashFlow, balance,
+    reconciliation: {
+      pnl: pnl.map(row => ({ key: row.key, label: row.label, ...row.reconciliation })).filter(row => row.annual !== undefined),
+      cashFlow: fullYearSelected ? cashFlow.map(row => ({ rowNumber: row.rowNumber, label: row.label, ...row.reconciliation })) : [],
+      balance: { assetsTotal, liabilitiesTotal, difference: balanceDifference, balanced: balanceDifference === null ? null : Math.abs(balanceDifference) <= 0.01 }
+    },
     balanceAsOf: balanceColumn?.date || null,
     balanceRequestedDate: requestedDate,
     balanceExactDateMatch: Boolean(balanceColumn && balanceColumn.date === requestedDate),
