@@ -22,3 +22,19 @@ test('SQL explorer caps page size and validates supported views', () => {
   assert.match(source, /Math\.min\(PAGE_MAX, Math\.max\(1,/);
   assert.match(source, /\['review', 'treasury', 'counterparties', 'categories', 'controls'\]\.includes\(view\)/);
 });
+
+
+test('Data Controls duplicate totals are calculated by SQL without downloading transaction rows', () => {
+  assert.ok(source.includes('WITH duplicate_keys AS'));
+  assert.ok(source.includes('AS duplicate_groups'));
+  assert.ok(source.includes('AS duplicate_records'));
+});
+
+test('Core read-only analytics tabs use paginated SQL explorer data', async () => {
+  const ui = await readFile(new URL('../src/UniverseCore.jsx', import.meta.url), 'utf8');
+  assert.ok(ui.includes("['counterparties','categories','treasury','controls'].includes(id)"));
+  assert.ok(ui.includes("loadExplorer('counterparties',explorerPage+1,query)"));
+  assert.ok(ui.includes("loadExplorer('categories',explorerPage+1,query)"));
+  assert.ok(ui.includes("loadExplorer('treasury',explorerPage+1,query)"));
+  assert.ok(ui.includes('LOAD DUPLICATE DETAILS'));
+});
