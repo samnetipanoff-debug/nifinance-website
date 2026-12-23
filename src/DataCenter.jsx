@@ -642,14 +642,7 @@ export default function DataCenter() {
       if (aiMapping) {
         try {
           const rows = readRows(text, rules, sourceName, aiMapping);
-          const seen = new Set(transactions.map(fingerprintOf));
-          setPreview(rows.map(row => {
-            const candidate = { ...row, sourceType: resolvedSourceType, accountingBasis: SOURCE_TYPES[resolvedSourceType].basis };
-            const fingerprint = fingerprintOf(candidate);
-            const isDuplicate = seen.has(fingerprint);
-            seen.add(fingerprint);
-            return { ...candidate, fingerprint, isDuplicate };
-          }));
+          setPreview(prepareImportPreview(rows, resolvedSourceType, sourceName, text, transactions, fingerprintOf));
           setError('AI identified the file structure. Source type: ' + SOURCE_DETECTION[resolvedSourceType].label + '. Review the preview; operation classification remains separate.');
           return;
         } catch (aiParseError) {
@@ -722,7 +715,9 @@ export default function DataCenter() {
     if (!mappingDraft) return;
     try {
       const rows = readRows(mappingDraft.text, rules, fileName, { ...mappingDraft.mapping, headerRow: mappingDraft.headerIndex });
-      setPreview(prepareImportPreview(rows, resolvedSourceType, sourceName, text, transactions, fingerprintOf));
+      const mappedSourceName = excelSheets.length ? fileName + ' · ' + selectedExcelSheet : fileName;
+      const resolvedSourceType = importSourceType && importSourceType !== 'auto' ? importSourceType : detectSourceTypeFromText(mappingDraft.text).type;
+      setPreview(prepareImportPreview(rows, resolvedSourceType, mappedSourceName, mappingDraft.text, transactions, fingerprintOf));
       setMappingDraft(null);
       setError('');
     } catch (e) {
