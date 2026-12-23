@@ -2,6 +2,7 @@ import { neon } from '@neondatabase/serverless';
 import { workspaceTokenMatches, isWorkspaceId, isWorkspaceToken } from './_lib/workspace-auth.js';
 import { buildPeriodReports } from '../src/financial-reports.js';
 import { MANAGEMENT_CHART, LEGACY_KBS_ACCOUNTS } from '../src/management-chart-of-accounts.js';
+import { buildSourceCatalog, selectReportSources } from '../src/source-intelligence.js';
 
 const send = (res, status, body) => res.status(status).json(body);
 const accountList = [...LEGACY_KBS_ACCOUNTS, ...MANAGEMENT_CHART];
@@ -34,6 +35,27 @@ async function ensureCoreSchema(sql) {
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )\`;
   await sql\`CREATE INDEX IF NOT EXISTS core_report_runs_workspace_idx ON public.core_report_runs (workspace_id, created_at DESC)\`;
+  await sql\`CREATE TABLE IF NOT EXISTS public.core_management_workbooks (
+    workspace_id UUID NOT NULL REFERENCES public.dc_workspaces(workspace_id) ON DELETE CASCADE,
+    workbook_key TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    sheets JSONB NOT NULL,
+    imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (workspace_id, workbook_key)
+  )\`;
+  await sql\`CREATE TABLE IF NOT EXISTS public.core_source_registry (
+    workspace_id UUID NOT NULL REFERENCES public.dc_workspaces(workspace_id) ON DELETE CASCADE,
+    source_key TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    date_from DATE,
+    date_to DATE,
+    row_count INTEGER NOT NULL DEFAULT 0,
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (workspace_id, source_key)
+  )\`;
+  await sql\`CREATE INDEX IF NOT EXISTS core_source_registry_period_idx ON public.core_source_registry (workspace_id, date_from, date_to)\`;
 
   await sql\`CREATE TABLE IF NOT EXISTS public.core_management_workbooks (
     workspace_id UUID NOT NULL REFERENCES public.dc_workspaces(workspace_id) ON DELETE CASCADE,
@@ -287,6 +309,15 @@ export default async function handler(req, res) {
       report.managementSourceAvailable = Boolean(sourceRows[0] && workbookSelected);
       const sourceRows = await sql`SELECT file_name, sheets, imported_at FROM public.core_management_workbooks WHERE workspace_id = ${workspaceId}::uuid AND workbook_key = 'klevo-management-2025' LIMIT 1`;
       if (sourceRows[0]) report.managementSource = { fileName: sourceRows[0].file_name, importedAt: sourceRows[0].imported_at, statements: buildWorkbookStatements(sourceRows[0].sheets) };
+      const sourceCatalog = buildSourceCatalog(transactions, report.managementSource || null);
+      const sourceSelection = selectReportSources(sourceCatalog, { from: report.from || from, to: report.to || to });
+      report.sourceCatalog = sourceCatalog;
+      report.sourceSelection = sourceSelection;
+      for (const source of sourceCatalog) {
+        await sql`INSERT INTO public.core_source_registry (workspace_id, source_key, source_type, file_name, date_from, date_to, row_count, metadata, updated_at)
+          VALUES (${workspaceId}::uuid, ${source.sourceKey}, ${source.sourceType}, ${source.fileName}, ${source.dateFrom || null}::date, ${source.dateTo || null}::date, ${source.rows}, ${JSON.stringify(source)}::jsonb, NOW())
+          ON CONFLICT (workspace_id, source_key) DO UPDATE SET source_type=EXCLUDED.source_type, file_name=EXCLUDED.file_name, date_from=EXCLUDED.date_from, date_to=EXCLUDED.date_to, row_count=EXCLUDED.row_count, metadata=EXCLUDED.metadata, updated_at=NOW()`;
+      }
       const reviewQueue = scoped.map((t, index) => {
         const key = String(t.id || t.fingerprint || 'legacy-' + index);
         const map = t.managementAccountOverride || null;
