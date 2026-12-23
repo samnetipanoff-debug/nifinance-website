@@ -155,9 +155,9 @@ async function readWorkspace(sql, workspaceId, token, filters = {}) {
       return (!from || date >= from) && (!to || date <= to) && (!organization || String(tx.organization || '').trim() === organization);
     });
   }
-  const mappingRows = await sql`SELECT transaction_key, account_code, account_name, account_type, activity, source, confidence, reason, approved
+  const transactionCount = normalizedRows.length || !loadTransactions ? Number(totalRows[0]?.transaction_count || 0) : transactions.length;\n  const mappingRows = await sql`SELECT transaction_key, account_code, account_name, account_type, activity, source, confidence, reason, approved
     FROM public.core_account_mappings WHERE workspace_id = ${workspaceId}::uuid`;
-  return { payload: { ...payload, transactions }, mappingRows, transactionCount: Number(totalRows[0]?.transaction_count || 0), dataSource: normalizedRows.length ? 'Neon normalized ledger' : 'Neon workspace payload' };
+  return { payload: { ...payload, transactions }, mappingRows, transactionCount, dataSource: normalizedRows.length ? 'Neon normalized ledger' : 'Neon workspace payload' };
 }
 
 async function suggestWithAI(transactions) {
