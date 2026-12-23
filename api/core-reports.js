@@ -64,26 +64,47 @@ function buildWorkbookStatements(sheets, periodFrom = '2025-01-01', periodTo = '
   if (!sheets || !Array.isArray(sheets.pnl) || !Array.isArray(sheets.cashFlow) || !Array.isArray(sheets.balance)) return null;
   const rows = sheets.pnl.map(x => ({ rowNumber: x.rowNumber, cells: x.cells || [] }));
   const find = label => rows.find(x => String(x.cells?.[0] || '').trim().toLowerCase() === label.toLowerCase());
-  const months = ['2025-01','2025-02','2025-03','2025-04','2025-05','2025-06','2025-07','2025-08','2025-09','2025-10','2025-11','2025-12'].filter(period => period + '-01' <= periodTo && period + '-31' >= periodFrom);
+  const allMonths = ['2025-01','2025-02','2025-03','2025-04','2025-05','2025-06','2025-07','2025-08','2025-09','2025-10','2025-11','2025-12'];
+  const months = allMonths.filter(period => period + '-01' <= periodTo && period + '-31' >= periodFrom);
   const fullYearSelected = periodFrom <= '2025-01-01' && periodTo >= '2025-12-31';
+  const number = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const dateOnly = value => {
+    if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString().slice(0,10);
+    const raw = String(value ?? '').trim();
+    const match = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (match) return match[1]+'-'+match[2].padStart(2,'0')+'-'+match[3].padStart(2,'0');
+    if (typeof value === 'number' && value > 20000 && value < 80000) return new Date(Date.UTC(1899,11,30)+value*86400000).toISOString().slice(0,10);
+    return '';
+  };
   const metrics = [
     ['revenue','ОБЩАЯ ВЫРУЧКА'],['costOfSales','СЕБЕСТОИМОСТЬ ОБЩАЯ'],
     ['grossProfit','МАРЖИНАЛЬНАЯ ПРИБЫЛЬ'],['operatingProfit','Операционная прибыль'],
     ['operatingProfitWithOther','Операционная прибыль с учетом маркетинговой выручки и прочего прихода'],
     ['capex','КАПИТАЛЬНЫЕ ВЛОЖЕНИЯ'],['profitAfterCapex','ПРИБЫЛЬ ПОСЛЕ КАП.ВЛОЖЕНИЙ']
   ];
-  const number = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
   const pnl = metrics.map(([key,label]) => {
     const row=find(label); if(!row)return {key,label,annualPlan:null,annualFact:null,monthly:months.map(period=>({period,plan:null,fact:null}))};
     const c=row.cells;
     return {key,label,annualPlan:fullYearSelected?number(c[49]):null,annualFact:fullYearSelected?number(c[51]):null,
-      monthly:months.map((period,i)=>({period,plan:number(c[1+i*4]),fact:number(c[3+i*4])}))};
+      monthly:months.map(period=>{const monthIndex=Number(period.slice(5))-1;return {period,plan:number(c[1+monthIndex*4]),fact:number(c[3+monthIndex*4])};})};
   });
-  const cfRows=sheets.cashFlow.map(x=>({rowNumber:x.rowNumber,cells:x.cells||[]})).filter(x=>x.cells[0]);
-  const balanceRows=sheets.balance.map(x=>({rowNumber:x.rowNumber,cells:x.cells||[]})).filter(x=>x.cells[1]);
+  const cashRows=sheets.cashFlow.map(x=>({rowNumber:x.rowNumber,cells:x.cells||[]})).filter(x=>typeof x.cells[0]==='string'&&x.cells[0].trim()&&x.cells[0].trim()!=='Наименование');
+  const cashFlow=cashRows.map(row=>({rowNumber:row.rowNumber,label:String(row.cells[0]).trim(),monthly:months.map(period=>{
+    const monthIndex=Number(period.slice(5))-1,base=1+monthIndex*4;
+    return {period,fact:number(row.cells[base]),bank:number(row.cells[base+1]),cash:number(row.cells[base+2]),inTransit:number(row.cells[base+3])};
+  })}));
+  const balanceRaw=sheets.balance.map(x=>({rowNumber:x.rowNumber,cells:x.cells||[]}));
+  const header=balanceRaw.find(row=>row.cells.slice(2).some(value=>dateOnly(value)));
+  const balanceSheet=balanceRaw.filter(x=>typeof x.cells[1]==='string'&&x.cells[1].trim()&&x.cells[1].trim()!=='Наименование');
+  const dateColumns=(header?.cells||[]).map((value,index)=>({index,date:dateOnly(value)})).filter(x=>x.index>=2&&x.date);
+  const requestedDate=periodTo||'2025-12-31';
+  const balanceColumn=[...dateColumns].filter(x=>x.date<=requestedDate).sort((a,b)=>b.date.localeCompare(a.date))[0]||null;
+  const balance=balanceColumn?balanceSheet.filter(row=>row.rowNumber!==header?.rowNumber).map(row=>({rowNumber:row.rowNumber,label:String(row.cells[1]).trim(),value:number(row.cells[balanceColumn.index])})): [];
   return {source:'ОПУ 2025_КЛЁВО / ДДС 2025_КЛЁВО / Баланс',period:periodFrom+'..'+periodTo,
-    sheets:{pnlRows:rows.length,cashFlowRows:cfRows.length,balanceRows:balanceRows.length},
-    pnl, cashFlow:cfRows, balance:balanceRows};
+    sheets:{pnlRows:rows.length,cashFlowRows:cashFlow.length,balanceRows:balance.length},
+    pnl,cashFlow,balance,balanceAsOf:balanceColumn?.date||null,balanceRequestedDate:requestedDate,
+    balanceExactDateMatch:Boolean(balanceColumn&&balanceColumn.date===requestedDate),
+    cashFlowMonths:months};
 }
 
 function validateMapping(input) {
@@ -297,16 +318,17 @@ export default async function handler(req, res) {
       const selectedWorkbookStatements = sourceRows[0] && workbookSelected ? buildWorkbookStatements(sourceRows[0].sheets, requestedFrom, requestedTo) : null;
       const coveredRevenueMonths = selectedWorkbookStatements?.pnl?.find(x=>x.key==='revenue')?.monthly || [];
       const workbookCoversPnl = Boolean(workbookSelected && requestedFrom >= '2025-01-01' && requestedTo <= '2025-12-31' && coveredRevenueMonths.length && coveredRevenueMonths.every(x=>x.fact!==null));
+      const workbookCoversCashFlow = Boolean(workbookSelected && requestedFrom >= '2025-01-01' && requestedTo <= '2025-12-31' && selectedWorkbookStatements?.cashFlow?.length);
       report.sourceSelection = {
         pnl: workbookCoversPnl
           ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:'Период полностью покрыт управленческим ОПУ. Банковские платежи не дублируются в P&L.' }
           : { selected:bankSelected?'bank_statement':'unavailable', basis:bankSelected?'cash':null, source:bankSelected?'Банковские выписки / нормализованный реестр':null, reason:'Для выбранного периода нет полного покрытия управленческим ОПУ; банковская выписка используется только для кассового приближения.' },
-        cashFlow: workbookSelected
-          ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:'Управленческий лист ДДС доступен за пересекающийся период; банковские движения используются отдельно для сверки.' }
+        cashFlow: workbookCoversCashFlow
+          ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:'Управленческий лист ДДС распознан и содержит помесячные факты за выбранный период; банковские движения используются отдельно для сверки.' }
           : { selected:bankSelected?'bank_statement':'unavailable', basis:bankSelected?'cash':null, source:bankSelected?'Банковские выписки / нормализованный реестр':null, reason:'Управленческий ДДС за период не найден; используется банковский реестр с кассовым базисом.' },
-        balance: workbookSelected
-          ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:'Лист «Баланс» выбран как источник. Core должен подтвердить наличие остатка именно на отчётную дату; при отсутствии даты баланс помечается неполным.' }
-          : { selected:'unavailable', basis:null, source:null, reason:'Нет подтверждённого баланса на выбранную дату. Банковские обороты не заменяют остатки.' }
+        balance: selectedWorkbookStatements?.balanceAsOf && requestedTo >= '2025-01-01' && requestedTo <= '2025-12-31'
+          ? { selected:'management_workbook', basis:'management', source:sourceRows[0]?.file_name || 'Управленческая книга', reason:selectedWorkbookStatements.balanceExactDateMatch?'Взят управленческий баланс на точную отчётную дату '+selectedWorkbookStatements.balanceAsOf+'.':'Взят последний доступный управленческий баланс на '+selectedWorkbookStatements.balanceAsOf+' до запрошенной даты '+selectedWorkbookStatements.balanceRequestedDate+'; дата несовпадения явно отмечена.' }
+          : { selected:'unavailable', basis:null, source:null, reason:'В листе «Баланс» нет подтверждённого остатка на дату до конца выбранного периода. Банковские обороты не заменяют остатки.' }
       };
 const reviewQueue = scoped.map((t, index) => {
         const key = String(t.id || t.fingerprint || 'legacy-' + index);
