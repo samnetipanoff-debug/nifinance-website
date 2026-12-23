@@ -16,7 +16,7 @@ export default async function handler(req,res){
  if(!isWorkspaceId(workspaceId)||!isWorkspaceToken(token))return send(res,401,{error:'A valid workspace credential is required'});
  try{
   const sql=neon(process.env.DATABASE_URL);
-  const w=await sql`SELECT token_hash,payload FROM public.dc_workspaces WHERE workspace_id=${workspaceId}::uuid LIMIT 1`;
+  const w=await sql`SELECT token_hash FROM public.dc_workspaces WHERE workspace_id=${workspaceId}::uuid LIMIT 1`;
   if(!w[0]||!workspaceTokenMatches(w[0].token_hash,token))return send(res,401,{error:'Workspace credential was not accepted'});
   if(req.method==='POST'){
    const body=req.body||{};
@@ -43,7 +43,9 @@ export default async function handler(req,res){
    sql`SELECT id,title,finding_type,severity,status FROM public.bh_core_findings WHERE workspace_id=${workspaceId}::uuid ORDER BY created_at DESC LIMIT 100`,
    sql`SELECT COUNT(DISTINCT c.id)::int AS channels,COUNT(m.id)::int AS messages,COUNT(m.id) FILTER(WHERE m.created_at>NOW()-INTERVAL '30 days')::int AS messages_30d FROM public.bh_chat_channels c LEFT JOIN public.bh_chat_messages m ON m.channel_id=c.id AND m.workspace_id=c.workspace_id AND m.deleted_at IS NULL WHERE c.workspace_id=${workspaceId}::uuid AND c.archived_at IS NULL`,
    sql`SELECT t.transaction_key,m.matched_record_type,m.matched_record_id,m.status FROM public.dc_transaction_matches m JOIN public.dc_transactions t ON t.id=m.transaction_id AND t.workspace_id=m.workspace_id WHERE m.workspace_id=${workspaceId}::uuid AND m.status IN ('confirmed','accepted','linked')`,
-   sql`SELECT id,transaction_key,transaction_date,amount,currency,direction,counterparty_id,counterparty_name,description,reference,category_id,category_name,status,source,source_data FROM public.dc_transactions WHERE workspace_id=${workspaceId}::uuid ORDER BY transaction_date DESC NULLS LAST,updated_at DESC LIMIT 1000`,
+   sql`SELECT id,transaction_key,transaction_date,amount,currency,direction,counterparty_id,counterparty_name,description,reference,category_id,category_name,status,source,
+     COALESCE(source_data->>'basis',source_data->>'accountingBasis',source_data->>'sourceBasis',source_data->>'sourceType',source,'unknown') AS basis
+     FROM public.dc_transactions WHERE workspace_id=${workspaceId}::uuid ORDER BY transaction_date DESC NULLS LAST,updated_at DESC LIMIT 1000`,
    sql`SELECT id,display_name,normalized_name,roles FROM public.dc_counterparties WHERE workspace_id=${workspaceId}::uuid ORDER BY display_name LIMIT 60`,
    sql`SELECT id,name,kind FROM public.dc_categories WHERE workspace_id=${workspaceId}::uuid ORDER BY name LIMIT 40`
   ]);
@@ -56,7 +58,11 @@ export default async function handler(req,res){
   tasks.forEach(t=>{add('task',t.id,t.title,{status:t.status,priority:t.priority,linkedObjectType:t.linked_object_type});const target=objectKey(t.linked_object_type,t.linked_object_id);if(target&&seen.has(target))edge(target,objectKey('task',t.id),'linked-task','has task');});
   channels.forEach(c=>{add('channel',c.id,c.name,{channelType:c.channel_type,linkedObjectType:c.linked_object_type});const target=objectKey(c.linked_object_type,c.linked_object_id);if(target&&seen.has(target))edge(target,objectKey('channel',c.id),'linked-channel','discussed in');});
   findings.forEach(f=>{add('finding',f.id,f.title,{findingType:f.finding_type,severity:f.severity,status:f.status});});
-  const transactions=normalizedTransactions.length?normalizedTransactions:(Array.isArray(w[0].payload?.transactions)?w[0].payload.transactions:[]);
+  let transactions=normalizedTransactions;
+  if(!transactions.length){
+   const legacy=await sql`SELECT payload->'transactions' AS transactions FROM public.dc_workspaces WHERE workspace_id=${workspaceId}::uuid LIMIT 1`;
+   transactions=Array.isArray(legacy[0]?.transactions)?legacy[0].transactions:[];
+  }
   const normalizedContacts=contacts.map(c=>({id:c.id,keys:[norm(c.name),norm(c.company)].filter(Boolean)}));
   const normalizedDeals=deals.map(d=>({id:d.id,keys:[norm(d.title),norm(d.contact_name),norm(d.contact_company)].filter(Boolean)}));
   const manualByKey=new Map();
@@ -69,8 +75,7 @@ export default async function handler(req,res){
    const date=tx.transaction_date||tx.date||null;
    const counterparty=tx.counterparty_name||tx.counterparty||null;
    const category=tx.category_name||tx.category||tx.categoryName||'Needs review';
-   const sourceData=tx.source_data||{};
-   const basis=String(sourceData.basis||sourceData.accountingBasis||sourceData.sourceBasis||sourceData.sourceType||tx.basis||tx.accountingBasis||tx.sourceBasis||tx.sourceType||'unknown');
+   const basis=String(tx.basis||'unknown');
    const currency=String(tx.currency||'').toUpperCase()||'UNSPECIFIED';
    const label=clean(tx.description||counterparty||category||`Transaction ${index+1}`,180);
    // Individual bank transactions stay in the drill-down dataset, never as sphere labels.
