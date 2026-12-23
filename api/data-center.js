@@ -245,16 +245,25 @@ export default async function handler(req, res) {
   }
 
   try {
-    const rows = await sql`SELECT workspace_id, token_hash, payload
+    const rows = await sql`SELECT workspace_id, token_hash, payload, updated_at
       FROM public.dc_workspaces WHERE workspace_id = ${workspaceId}::uuid LIMIT 1`;
     const workspace = rows[0];
     if (!workspace || !workspaceTokenMatches(workspace.token_hash, token)) {
       return send(res, 401, { error: 'Workspace credential was not accepted', code: 'INVALID_CREDENTIALS' });
     }
 
+    if (req.method === 'POST' && req.body?.action === 'status') {
+      const counts = await sql`SELECT COUNT(*)::int AS transaction_count
+        FROM public.dc_transactions WHERE workspace_id = ${workspaceId}::uuid`;
+      return send(res, 200, {
+        updatedAt: workspace.updated_at,
+        transactionCount: Number(counts[0]?.transaction_count || 0)
+      });
+    }
+
     const currentPayload = workspace.payload || { transactions: [], rules: [] };
     if (req.method === 'POST' && req.body?.action === 'load') {
-      return send(res, 200, { payload: currentPayload });
+      return send(res, 200, { payload: currentPayload, updatedAt: workspace.updated_at });
     }
     if (req.method === 'GET') {
       // Backfill normalized tables from existing prototype payloads before returning them.
@@ -357,7 +366,7 @@ export default async function handler(req, res) {
               ${JSON.stringify({ confirmedCount, totalTransactions: Math.max(0, Math.trunc(Number(req.body.totalTransactions) || batch.length)), source: 'data-center-ui' })}::jsonb)`;
         }
       }
-      return send(res, 200, { ok: true, updatedAt: new Date().toISOString(), normalized: true, batchCount: batch.length, finalBatch });
+      return send(res, 200, { ok: true, updatedAt: updatedRows[0]?.updated_at || null, normalized: true, batchCount: batch.length, finalBatch });
     }
 
     await syncNormalizedData(sql, workspaceId, normalizedPayload);
