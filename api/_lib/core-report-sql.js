@@ -9,16 +9,16 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
     WITH source_rows AS (
       SELECT t.transaction_key, t.transaction_date, t.amount::numeric AS amount,
         COALESCE(NULLIF(UPPER(BTRIM(t.currency)), ''), NULLIF(UPPER(BTRIM(t.source_data->>'currency')), ''), 'UNSPECIFIED') AS currency,
-        COALESCE(t.counterparty_name, t.source_data->>'counterparty', '') AS counterparty,
-        COALESCE(t.description, t.source_data->>'description', '') AS description,
-        COALESCE(t.category_name, t.source_data->>'category', '') AS category,
-        COALESCE(t.source_data->>'operationType', '') AS operation_type,
-        COALESCE(t.source_data->>'accountingBasis', t.source_data->>'basis', t.source_data->>'sourceBasis', t.source_data->>'sourceType', '') AS accounting_basis,
-        COALESCE(t.source_data->>'managementAccountCode', t.source_data->>'managementAccount', t.source_data->>'kbsCode', t.source_data->>'accountCode', '') AS imported_code,
+        COALESCE(NULLIF(t.counterparty_name,''), NULLIF(t.source_data->>'counterparty',''), '') AS counterparty,
+        COALESCE(NULLIF(t.description,''), NULLIF(t.source_data->>'description',''), '') AS description,
+        COALESCE(NULLIF(t.category_name,''), NULLIF(t.source_data->>'category',''), '') AS category,
+        COALESCE(NULLIF(t.source_data->>'operationType',''), '') AS operation_type,
+        COALESCE(NULLIF(t.source_data->>'accountingBasis',''), NULLIF(t.source_data->>'basis',''), NULLIF(t.source_data->>'sourceBasis',''), NULLIF(t.source_data->>'sourceType',''), '') AS accounting_basis,
+        COALESCE(NULLIF(t.source_data->>'managementAccountCode',''), NULLIF(t.source_data->>'managementAccount',''), NULLIF(t.source_data->>'kbsCode',''), NULLIF(t.source_data->>'accountCode',''), '') AS imported_code,
         COALESCE(t.source_data->>'pnlStatus', '') AS pnl_status,
         COALESCE(t.source_data->>'cashFlowActivity', '') AS cash_flow_activity,
         COALESCE(t.source_data->>'managementCategory', '') AS management_category,
-        COALESCE(t.source_data->>'bankAccount', t.source_data->>'account', t.source_data->>'accountNumber', 'Bank account') AS bank_account,
+        COALESCE(NULLIF(t.source_data->>'bankAccount',''), NULLIF(t.source_data->>'account',''), NULLIF(t.source_data->>'accountNumber',''), 'Bank account') AS bank_account,
         COALESCE(t.source_data->>'accountBalance', t.source_data->>'runningBalance', t.source_data->>'balanceAfter', t.source_data->>'closingBalance') AS raw_balance,
         COALESCE(t.source_data->>'sourceType', '') AS source_type,
         COALESCE(t.source_data->>'role', '') AS counterparty_role,
@@ -26,8 +26,8 @@ export async function buildSqlPeriodReports(sql, workspaceId, period = {}) {
         COALESCE(m.account_code, '') AS mapped_code,
         m.account_name AS mapped_name, m.account_type AS mapped_type, m.activity AS mapped_activity,
         CASE
-          WHEN COALESCE(t.transaction_date, t.source_data->>'date', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN substring(COALESCE(t.transaction_date, t.source_data->>'date') from 1 for 10)::date
-          WHEN COALESCE(t.transaction_date, t.source_data->>'date', '') ~ '^[0-9]{1,2}[.][0-9]{1,2}[.][0-9]{4}$' THEN to_date(COALESCE(t.transaction_date, t.source_data->>'date'), 'DD.MM.YYYY')
+          WHEN COALESCE(NULLIF(t.transaction_date,''), NULLIF(t.source_data->>'date',''), '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN substring(COALESCE(t.transaction_date, t.source_data->>'date') from 1 for 10)::date
+          WHEN COALESCE(NULLIF(t.transaction_date,''), NULLIF(t.source_data->>'date',''), '') ~ '^[0-9]{1,2}[.][0-9]{1,2}[.][0-9]{4}$' THEN to_date(COALESCE(t.transaction_date, t.source_data->>'date'), 'DD.MM.YYYY')
           ELSE NULL
         END AS report_date
       FROM public.dc_transactions t
