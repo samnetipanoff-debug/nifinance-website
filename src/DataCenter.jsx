@@ -514,6 +514,7 @@ export default function DataCenter() {
   const [filter, setFilter] = useState('all');
   const [manual, setManual] = useState({ date: new Date().toISOString().slice(0,10), counterparty: '', description: '', amount: '', currency: '', direction: 'expense', category: 'Needs review' });
   const inputRef = useRef(null);
+  const skipInitialCloudSave = useRef(true);
   const transactions = saved.transactions || [];
   const rules = saved.rules || [];
   const counterparties = useMemo(() => {
@@ -613,6 +614,10 @@ export default function DataCenter() {
 
   useEffect(() => {
     if (!cloudReady || !workspaceCredentials) return;
+    if (skipInitialCloudSave.current) {
+      skipInitialCloudSave.current = false;
+      return;
+    }
     const timer = setTimeout(async () => {
       setCloudStatus('saving');
       try {
