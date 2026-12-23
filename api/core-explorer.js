@@ -84,7 +84,16 @@ export default async function handler(req, res) {
         )
         SELECT COUNT(*)::int AS total,
           COUNT(*) FILTER (WHERE NULLIF(BTRIM(category_name),'') IS NULL OR LOWER(COALESCE(status,'')) IN ('review','needs_review'))::int AS unclassified,
-          COUNT(*) FILTER (WHERE transaction_date IS NULL OR transaction_date::text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}
+          COUNT(*) FILTER (WHERE transaction_date IS NULL OR transaction_date::text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')::int AS missing_date,
+          COUNT(*) FILTER (WHERE NULLIF(BTRIM(counterparty_name),'') IS NULL)::int AS missing_counterparty,
+          COUNT(*) FILTER (WHERE amount = 0)::int AS zero_amount,
+          COUNT(*) FILTER (WHERE NULLIF(BTRIM(source_data->>'accountingBasis'),'') IS NULL AND NULLIF(BTRIM(source_data->>'basis'),'') IS NULL AND NULLIF(BTRIM(source_data->>'sourceBasis'),'') IS NULL AND NULLIF(BTRIM(source_data->>'sourceType'),'') IS NULL)::int AS missing_basis,
+          COUNT(*) FILTER (WHERE NULLIF(BTRIM(source_data->>'role'),'') IS NULL OR LOWER(COALESCE(source_data->>'role','')) IN ('unknown','unconfirmed'))::int AS missing_role,
+          (SELECT COUNT(*)::int FROM duplicate_keys) AS duplicate_groups,
+          (SELECT COALESCE(SUM(duplicate_count),0)::int FROM duplicate_keys) AS duplicate_records
+        FROM public.dc_transactions WHERE workspace_id = ${workspaceId}::uuid
+      `;
+      return send(res, 200, { view, aggregates: rows[0] || {} });
     }
 
     const isTreasury = view === 'treasury';
