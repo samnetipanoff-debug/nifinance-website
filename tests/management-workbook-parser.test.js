@@ -23,11 +23,11 @@ test('parses full-year P&L facts and monthly cash flow from KLEVO workbook layou
   assert.equal(result.balanceExactDateMatch, true);
 });
 
-test('does not fabricate a balance when no balance date is available in the requested period', () => {
+test('uses the last available balance date before the requested date', () => {
   const result = buildWorkbookStatements({
     pnl: [], cashFlow: [],
     balance: [{ rowNumber: 2, cells: ['Наименование', '2024-12-30T23:00:00.000Z'] }]
   }, '2025-01-01', '2025-12-31');
-  assert.equal(result.balanceAsOf, null);
-  assert.deepEqual(result.balance, []);
+  assert.equal(result.balanceAsOf, '2024-12-31');
+  assert.equal(result.balanceExactDateMatch, false);
 });
