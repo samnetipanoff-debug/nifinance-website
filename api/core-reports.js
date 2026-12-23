@@ -70,9 +70,32 @@ async function readWorkspace(sql, workspaceId, token) {
   const workspace = rows[0];
   if (!workspace || !workspaceTokenMatches(workspace.token_hash, token)) return null;
   const payload = workspace.payload || { transactions: [], rules: [], imports: [] };
-  const mappingRows = await sql\`SELECT transaction_key, account_code, account_name, account_type, activity, source, confidence, reason, approved
-    FROM public.core_account_mappings WHERE workspace_id = \${workspaceId}::uuid\`;
-  return { payload, mappingRows };
+  const normalizedRows = await sql`SELECT transaction_key, transaction_date, amount, currency, direction,
+      counterparty_name, description, reference, category_name, status, confidence, source, fingerprint, source_data
+    FROM public.dc_transactions
+    WHERE workspace_id = ${workspaceId}::uuid
+    ORDER BY transaction_date ASC NULLS LAST, transaction_key ASC`;
+  const transactions = normalizedRows.length
+    ? normalizedRows.map(row => ({
+        ...(row.source_data && typeof row.source_data === 'object' ? row.source_data : {}),
+        id: row.transaction_key,
+        date: row.transaction_date || row.source_data?.date || '',
+        amount: Number(row.amount) || 0,
+        currency: row.currency && !['—', '-'].includes(row.currency) ? row.currency : (row.source_data?.currency || ''),
+        direction: row.direction || row.source_data?.direction || '',
+        counterparty: row.counterparty_name || row.source_data?.counterparty || '',
+        description: row.description || row.source_data?.description || '',
+        reference: row.reference || row.source_data?.reference || '',
+        category: row.category_name || row.source_data?.category || '',
+        status: row.status || row.source_data?.status || '',
+        confidence: row.confidence || row.source_data?.confidence || '',
+        source: row.source || row.source_data?.source || '',
+        fingerprint: row.fingerprint || row.source_data?.fingerprint || ''
+      }))
+    : (Array.isArray(payload.transactions) ? payload.transactions : []);
+  const mappingRows = await sql`SELECT transaction_key, account_code, account_name, account_type, activity, source, confidence, reason, approved
+    FROM public.core_account_mappings WHERE workspace_id = ${workspaceId}::uuid`;
+  return { payload: { ...payload, transactions }, mappingRows, dataSource: normalizedRows.length ? 'Neon normalized ledger' : 'Neon workspace payload' };
 }
 
 async function suggestWithAI(transactions) {
@@ -165,7 +188,7 @@ export default async function handler(req, res) {
         RETURNING id, created_at\`;
       return send(res, 200, {
         report, reportRunId: inserted[0]?.id, generatedAt: inserted[0]?.created_at,
-        source: 'Neon workspace payload', transactionCount: transactions.length,
+        source: workspace.dataSource, transactionCount: transactions.length,
         mappedCount: workspace.mappingRows.filter(m => m.approved).length,
         aiAvailable: Boolean(process.env.OPENROUTER_API_KEY),
         reviewQueue
