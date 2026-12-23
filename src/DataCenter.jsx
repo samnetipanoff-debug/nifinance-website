@@ -265,7 +265,13 @@ function readRows(text, rules, fileName, mapping = null) {
     operationType: ['operation type', 'transaction type', 'вид операции', 'тип операции', 'операция', 'vrsta transakcije'],
     organization: ['organization', 'организация', 'organizacija'],
     bankAccount: ['bank account', 'банковский счет', 'банковски рачун', 'racun', 'račun'],
-    balance: ['running balance', 'account balance', 'balance after transaction', 'closing balance', 'saldo', 'stanje', 'остаток после операции', 'остаток по счету', 'остаток по счёту', 'исходящий остаток', 'остаток']
+    balance: ['running balance', 'account balance', 'balance after transaction', 'closing balance', 'saldo', 'stanje', 'остаток после операции', 'остаток по счету', 'остаток по счёту', 'исходящий остаток', 'остаток'],
+    managementAccount: ['management account', 'management account code', 'управленческий счет', 'управленческий счёт', 'код управленческого счета'],
+    managementCategory: ['management category', 'управленческая категория'],
+    pnlAmount: ['p&l amount', 'pnl amount', 'сумма pnl'],
+    pnlStatus: ['p&l status', 'pnl status', 'статус pnl'],
+    cashFlowActivity: ['cash flow activity', 'cash flow', 'деятельность ддс', 'статья ддс'],
+    classificationNote: ['classification note', 'примечание классификации']
   };
   const headerScore = cells => {
     const normalized = cells.map(v => norm(String(v).replace(/^\\uFEFF/, '')));
@@ -303,6 +309,12 @@ function readRows(text, rules, fileName, mapping = null) {
   const organizationI = fieldIndex(headers, headerAliases.organization);
   const bankAccountI = fieldIndex(headers, headerAliases.bankAccount);
   const balanceI = fieldIndex(headers, headerAliases.balance);
+  const managementAccountI = fieldIndex(headers, headerAliases.managementAccount);
+  const managementCategoryI = fieldIndex(headers, headerAliases.managementCategory);
+  const pnlAmountI = fieldIndex(headers, headerAliases.pnlAmount);
+  const pnlStatusI = fieldIndex(headers, headerAliases.pnlStatus);
+  const cashFlowActivityI = fieldIndex(headers, headerAliases.cashFlowActivity);
+  const classificationNoteI = fieldIndex(headers, headerAliases.classificationNote);
   const documentCurrency = inferDocumentCurrency(text, rows, currencyI);
   // Best-effort mode: if the source has no confidently identifiable date or amount column,
   // keep the source rows with explicit warnings rather than silently discarding them.
@@ -334,7 +346,14 @@ function readRows(text, rules, fileName, mapping = null) {
       currencyEvidence: documentCurrency.reason, currencyConfidence: documentCurrency.confidence,
       counterparty, description, reference: get(refI), operationType: get(operationTypeI), organization: get(organizationI),
       bankAccount: get(bankAccountI), accountBalance: balanceI >= 0 && String(get(balanceI)).trim() ? parseAmount(get(balanceI)) : null,
-      balanceSourceColumn: balanceI >= 0 ? headers[balanceI] : '', source: fileName, status: 'review', category: '',
+      balanceSourceColumn: balanceI >= 0 ? headers[balanceI] : '',
+      managementAccountCode: String(get(managementAccountI)).trim(),
+      managementCategory: String(get(managementCategoryI)).trim(),
+      pnlAmount: pnlAmountI >= 0 && String(get(pnlAmountI)).trim() && String(get(pnlAmountI)).trim() !== '-' ? parseAmount(get(pnlAmountI)) : null,
+      pnlStatus: String(get(pnlStatusI)).trim(),
+      cashFlowActivity: String(get(cashFlowActivityI)).trim(),
+      classificationNote: String(get(classificationNoteI)).trim(),
+      source: fileName, status: 'review', category: '',
       role: 'unknown', direction, original: cells, sourceRowNumber: headerRowIndex + i + 2,
       importWarnings: [...(!date ? ['date_not_detected'] : []), (!amount ? ['amount_not_detected'] : []), (!currencyMatch && !documentCurrency.currency ? ['currency_not_confirmed'] : [])]
     };
