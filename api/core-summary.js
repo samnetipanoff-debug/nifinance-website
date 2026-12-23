@@ -73,7 +73,7 @@ export default async function handler(req,res){
       COUNT(*) FILTER(WHERE LOWER(basis) NOT IN ('cash','cash_basis','bank_statement','bank statement','bank','accrual','accrual_basis','accounting_journal','accounting journal','crm_export','1c','1с'))::int AS missing_basis,
       COUNT(*) FILTER(WHERE NULLIF(BTRIM(role),'') IS NULL OR LOWER(role) IN ('unknown','unconfirmed'))::int AS missing_role,
       COUNT(*) FILTER(WHERE amount=0)::int AS zero_amount,
-      COUNT(DISTINCT NULLIF(LOWER(BTRIM(counterparty)),'unknown'))::int AS counterparties,
+      COUNT(DISTINCT NULLIF(LOWER(NULLIF(BTRIM(counterparty),'')),'unknown'))::int AS counterparties,
       COUNT(DISTINCT NULLIF(BTRIM(category),''))::int AS categories,
       MIN(NULLIF(tx_date,'')) AS period_from,MAX(NULLIF(tx_date,'')) AS period_to,
       COALESCE(ROUND(100.0*(COUNT(*)-COUNT(*) FILTER(WHERE not_ready))/NULLIF(COUNT(*),0))::int,0) AS ready_percent
