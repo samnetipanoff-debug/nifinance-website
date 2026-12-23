@@ -461,6 +461,7 @@ async function savePayloadInBatches(payload, credentials, auditAction = 'save') 
   }
   if (currentChunk.length) chunks.push(currentChunk);
   if (!chunks.length) chunks.push([]);
+  let syncedAt = null;
   for (let index = 0; index < chunks.length; index++) {
     const finalBatch = index === chunks.length - 1;
     const response = await fetch('/api/data-center', {
@@ -484,8 +485,12 @@ async function savePayloadInBatches(payload, credentials, auditAction = 'save') 
     });
     const result = await readApiResponse(response);
     if (!response.ok) throw new Error(result.error || `Cloud save failed (HTTP ${response.status})`);
+    if (finalBatch && result.updatedAt) syncedAt = new Date(result.updatedAt).toISOString();
   }
-  return { ok: true, transactionCount: transactions.length };
+  if (syncedAt) {
+    try { localStorage.setItem('nifinance-data-center-synced-at-v1', syncedAt); } catch {}
+  }
+  return { ok: true, transactionCount: transactions.length, updatedAt: syncedAt };
 }
 export default function DataCenter() {
   const [saved, setSaved] = useState(loadSaved);
@@ -509,6 +514,7 @@ export default function DataCenter() {
   const [filter, setFilter] = useState('all');
   const [manual, setManual] = useState({ date: new Date().toISOString().slice(0,10), counterparty: '', description: '', amount: '', currency: '', direction: 'expense', category: 'Needs review' });
   const inputRef = useRef(null);
+  const skipInitialCloudSave = useRef(true);
   const transactions = saved.transactions || [];
   const rules = saved.rules || [];
   const counterparties = useMemo(() => {
@@ -557,17 +563,36 @@ export default function DataCenter() {
             setSaved(created.payload || { transactions: [], rules: [] });
           }
         } else {
-          const response = await fetch('/api/data-center', { headers });
-          const result = await readApiResponse(response);
-          if (!response.ok) throw new Error(result.error || 'Could not load cloud workspace');
-          const cloudPayload = result.payload || { transactions: [], rules: [] };
-          const hasCloudData = (cloudPayload.transactions || []).length || (cloudPayload.rules || []).length;
-          const hasLocalData = (localSnapshot.transactions || []).length || (localSnapshot.rules || []).length;
-          if (hasLocalData && ((localSnapshot.transactions || []).length > (cloudPayload.transactions || []).length || (!hasCloudData && ((localSnapshot.rules || []).length > 0)))) {
-            await savePayloadInBatches(localSnapshot, credentials, 'save');
-            setSaved(localSnapshot);
+          const statusResponse = await fetch('/api/data-center', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ action: 'status' })
+          });
+          const status = await readApiResponse(statusResponse);
+          if (!statusResponse.ok) throw new Error(status.error || 'Could not check cloud workspace status');
+          let localSyncedAt = '';
+          try { localSyncedAt = localStorage.getItem('nifinance-data-center-synced-at-v1') || ''; } catch {}
+          const cloudUpdatedAt = status.updatedAt ? new Date(status.updatedAt).toISOString() : '';
+          const hasLocalSnapshot = Array.isArray(localSnapshot.transactions) && Array.isArray(localSnapshot.rules);
+          if (hasLocalSnapshot && cloudUpdatedAt && localSyncedAt === cloudUpdatedAt) {
+            // The browser already has the exact cloud version; do not download the duplicate ledger.
+            setSaved(normalizeFinancialPayload(localSnapshot));
           } else {
-            setSaved(normalizeFinancialPayload(cloudPayload));
+            const response = await fetch('/api/data-center', { headers });
+            const result = await readApiResponse(response);
+            if (!response.ok) throw new Error(result.error || 'Could not load cloud workspace');
+            const cloudPayload = result.payload || { transactions: [], rules: [] };
+            const hasCloudData = (cloudPayload.transactions || []).length || (cloudPayload.rules || []).length;
+            const hasLocalData = (localSnapshot.transactions || []).length || (localSnapshot.rules || []).length;
+            if (hasLocalData && ((localSnapshot.transactions || []).length > (cloudPayload.transactions || []).length || (!hasCloudData && ((localSnapshot.rules || []).length > 0)))) {
+              await savePayloadInBatches(localSnapshot, credentials, 'save');
+              setSaved(localSnapshot);
+            } else {
+              setSaved(normalizeFinancialPayload(cloudPayload));
+              if (result.updatedAt) {
+                try { localStorage.setItem('nifinance-data-center-synced-at-v1', new Date(result.updatedAt).toISOString()); } catch {}
+              }
+            }
           }
           if (cancelled) return;
           setWorkspaceCredentials(credentials);
@@ -589,6 +614,10 @@ export default function DataCenter() {
 
   useEffect(() => {
     if (!cloudReady || !workspaceCredentials) return;
+    if (skipInitialCloudSave.current) {
+      skipInitialCloudSave.current = false;
+      return;
+    }
     const timer = setTimeout(async () => {
       setCloudStatus('saving');
       try {

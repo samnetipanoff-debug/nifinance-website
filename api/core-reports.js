@@ -89,7 +89,7 @@ function applyMappings(transactions, mappings) {
   });
 }
 
-async function readWorkspace(sql, workspaceId, token) {
+async function readWorkspace(sql, workspaceId, token, filters = {}) {
   const rows = await sql`SELECT workspace_id, token_hash, payload->'rules' AS rules
     FROM public.dc_workspaces WHERE workspace_id = ${workspaceId}::uuid LIMIT 1`;
   const workspace = rows[0];
@@ -97,7 +97,13 @@ async function readWorkspace(sql, workspaceId, token) {
   // The legacy payload duplicates the full transaction ledger. Read only small rules
   // on the normal path; fetch the full payload only for workspaces not yet normalized.
   let payload = { transactions: [], rules: Array.isArray(workspace.rules) ? workspace.rules : [], imports: [] };
-  const normalizedRows = await sql`SELECT transaction_key, transaction_date, amount, currency, direction,
+  const totalRows = await sql`SELECT COUNT(*)::int AS transaction_count
+    FROM public.dc_transactions WHERE workspace_id = ${workspaceId}::uuid`;
+  const totalTransactionCount = Number(totalRows[0]?.transaction_count || 0);\n  const hasNormalizedLedger = totalTransactionCount > 0;\n  const from = /^\d{4}-\d{2}-\d{2}$/.test(String(filters.from || '')) ? String(filters.from) : '';
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(String(filters.to || '')) ? String(filters.to) : '';
+  const organization = String(filters.organization || '').trim();
+  const loadTransactions = filters.loadTransactions !== false;
+  const normalizedRows = loadTransactions ? await sql`SELECT transaction_key, transaction_date, amount, currency, direction,
       counterparty_name, description, reference, category_name, status, confidence, source, fingerprint,
       jsonb_build_object(
         'id', source_data->'id', 'fingerprint', source_data->'fingerprint', 'date', source_data->'date',
@@ -117,12 +123,15 @@ async function readWorkspace(sql, workspaceId, token) {
       ) AS source_data
     FROM public.dc_transactions
     WHERE workspace_id = ${workspaceId}::uuid
-    ORDER BY transaction_date ASC NULLS LAST, transaction_key ASC`;
-  if (!normalizedRows.length) {
+      AND (${from} = '' OR transaction_date >= ${from})
+      AND (${to} = '' OR transaction_date <= ${to})
+      AND (${organization} = '' OR source_data->>'organization' = ${organization})
+    ORDER BY transaction_date ASC NULLS LAST, transaction_key ASC` : [];
+  if (loadTransactions && !hasNormalizedLedger) {
     const legacyRows = await sql`SELECT payload FROM public.dc_workspaces WHERE workspace_id = ${workspaceId}::uuid LIMIT 1`;
     payload = legacyRows[0]?.payload || payload;
   }
-  const transactions = normalizedRows.length
+  let transactions = normalizedRows.length
     ? normalizedRows.map(row => ({
         ...(row.source_data && typeof row.source_data === 'object' ? row.source_data : {}),
         id: row.transaction_key,
@@ -139,10 +148,16 @@ async function readWorkspace(sql, workspaceId, token) {
         source: row.source || row.source_data?.source || '',
         fingerprint: row.fingerprint || row.source_data?.fingerprint || ''
       }))
-    : (Array.isArray(payload.transactions) ? payload.transactions : []);
-  const mappingRows = await sql`SELECT transaction_key, account_code, account_name, account_type, activity, source, confidence, reason, approved
+    : (loadTransactions && Array.isArray(payload.transactions) ? payload.transactions : []);
+  if (loadTransactions && !hasNormalizedLedger && (from || to || organization)) {
+    transactions = transactions.filter(tx => {
+      const date = String(tx.date || '').slice(0, 10);
+      return (!from || date >= from) && (!to || date <= to) && (!organization || String(tx.organization || '').trim() === organization);
+    });
+  }
+  const transactionCount = hasNormalizedLedger || !loadTransactions ? totalTransactionCount : transactions.length;\n  const mappingRows = await sql`SELECT transaction_key, account_code, account_name, account_type, activity, source, confidence, reason, approved
     FROM public.core_account_mappings WHERE workspace_id = ${workspaceId}::uuid`;
-  return { payload: { ...payload, transactions }, mappingRows, dataSource: normalizedRows.length ? 'Neon normalized ledger' : 'Neon workspace payload' };
+  return { payload: { ...payload, transactions }, mappingRows, transactionCount, dataSource: hasNormalizedLedger ? 'Neon normalized ledger' : 'Neon workspace payload' };
 }
 
 async function suggestWithAI(transactions) {
@@ -208,10 +223,15 @@ export default async function handler(req, res) {
   try {
     const sql = neon(process.env.DATABASE_URL);
     await ensureCoreSchema(sql);
-    const workspace = await readWorkspace(sql, workspaceId, token);
+    const action = req.body?.action || 'generate';
+    const workspace = await readWorkspace(sql, workspaceId, token, {
+      from: action === 'generate' ? req.body?.from : '',
+      to: action === 'generate' ? req.body?.to : '',
+      organization: action === 'generate' ? req.body?.organization : '',
+      loadTransactions: action === 'generate' || action === 'ai-suggest'
+    });
     if (!workspace) return send(res, 401, { error: 'Workspace credentials were not accepted' });
     const transactions = Array.isArray(workspace.payload.transactions) ? workspace.payload.transactions : [];
-    const action = req.body?.action || 'generate';
 
     if (action === 'import-management-workbook') {
       const sheets = req.body?.sheets;
@@ -355,7 +375,7 @@ const reviewQueue = scoped.map((t, index) => {
         RETURNING id, created_at`;
       return send(res, 200, {
         report, reportRunId: inserted[0]?.id, generatedAt: inserted[0]?.created_at,
-        source: workspace.dataSource, transactionCount: transactions.length,
+        source: workspace.dataSource, transactionCount: workspace.transactionCount,
         mappedCount: workspace.mappingRows.filter(m => m.approved).length,
         aiAvailable: Boolean(process.env.OPENROUTER_API_KEY),
         reviewQueue
