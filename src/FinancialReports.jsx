@@ -80,6 +80,11 @@ export default function FinancialReports({transactions=[]}){
   {engine.error&&<div className="mgmt-note">Core / Neon error: {engine.error}</div>}
   {workbookMessage&&<div className="mgmt-note">{workbookLoading?'Сохранение книги в Neon…':workbookMessage}</div>}
   {engine.report&&<div className="mgmt-note">Generated inside Core from Neon · {engine.mappedCount||0} approved account mappings · Run {String(engine.reportRunId||'').slice(0,8)} · {engine.generatedAt?new Date(engine.generatedAt).toLocaleString('en-US'):''}</div>}
+  {engine.report?.sourceAnalysis&&<div className="mgmt-detail"><h5>Source intelligence · какие документы Core выбрал для отчёта</h5>
+   <p className="mgmt-note">Core сопоставляет назначение документа, покрываемый период и тип отчёта. Неподходящие по периоду источники не включаются.</p>
+   {engine.report.sourceAnalysis.sources.map(s=><div key={s.key}><span><b>{s.fileName}</b><br/><small>{s.type} · {s.periodFrom||'дата не определена'} — {s.periodTo||'дата не определена'} · {s.supports?.join(', ')}</small><br/><small>{s.reason||s.selectionReason}</small></span><strong>{s.selected?'SELECTED':'NOT SELECTED'}</strong></div>)}
+   {engine.report.sourceAnalysis.rules.map((rule,i)=><p className="mgmt-note" key={i}>{rule}</p>)}
+  </div>}
   <div className="mgmt-period"><button onClick={runAiClassification} disabled={aiLoading||!engine.report}>{aiLoading?'AI WORKING…':'AI classify unresolved'}</button>{aiSuggestions.length>0&&<button onClick={applyAiSuggestions} disabled={aiLoading}>Save {aiSuggestions.length} AI mappings to Neon</button>}<small>{engine.aiAvailable?'AI provider connected':'AI provider not configured in Vercel'}</small></div>
   {aiMessage&&<div className="mgmt-note">{aiMessage}</div>}
   {aiSuggestions.length>0&&<div className="mgmt-detail"><h5>AI suggestions — not yet applied</h5>{aiSuggestions.slice(0,30).map(x=><div key={x.transactionId}><span><b>{x.code}</b> {x.name} · {Math.round(x.confidence*100)}%<br/><small>{x.reason}</small></span><strong>{x.transactionId.slice(0,12)}</strong></div>)}</div>}
