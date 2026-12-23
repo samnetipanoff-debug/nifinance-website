@@ -34,6 +34,22 @@ async function ensureCoreSchema(sql) {
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )\`;
   await sql\`CREATE INDEX IF NOT EXISTS core_report_runs_workspace_idx ON public.core_report_runs (workspace_id, created_at DESC)\`;
+
+  await sql\`CREATE TABLE IF NOT EXISTS public.core_source_registry (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id UUID NOT NULL REFERENCES public.dc_workspaces(workspace_id) ON DELETE CASCADE,
+    source_key TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    period_from DATE,
+    period_to DATE,
+    supported_reports TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+    authority TEXT NOT NULL DEFAULT 'primary',
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (workspace_id, source_key)
+  )\`;
+  await sql\`CREATE INDEX IF NOT EXISTS core_source_registry_workspace_idx ON public.core_source_registry (workspace_id, period_from, period_to)\`;
 }
 
 
@@ -205,6 +221,16 @@ export default async function handler(req, res) {
         VALUES (${workspaceId}::uuid, ${key}, ${fileName}, ${JSON.stringify(sheets)}::jsonb, NOW())
         ON CONFLICT (workspace_id, workbook_key) DO UPDATE SET
           file_name = EXCLUDED.file_name, sheets = EXCLUDED.sheets, imported_at = NOW()`;
+
+      await sql\`INSERT INTO public.core_source_registry
+        (workspace_id, source_key, file_name, source_type, period_from, period_to, supported_reports, authority, metadata, imported_at)
+        VALUES (${workspaceId}::uuid, ${key}, ${fileName}, 'management_workbook', '2025-01-01', '2025-12-31',
+          ARRAY['pnl','cash_flow','balance_sheet']::TEXT[], 'primary',
+          ${JSON.stringify({ sheets: ['ОПУ 2025_КЛЁВО','ДДС 2025_КЛЁВО','Баланс'], currency: 'RUB', basis: 'management', description: 'Управленческая книга: план/факт ОПУ, управленческий ДДС и остатки баланса.' })}::jsonb, NOW())
+        ON CONFLICT (workspace_id, source_key) DO UPDATE SET file_name=EXCLUDED.file_name,
+          source_type=EXCLUDED.source_type, period_from=EXCLUDED.period_from, period_to=EXCLUDED.period_to,
+          supported_reports=EXCLUDED.supported_reports, authority=EXCLUDED.authority,
+          metadata=EXCLUDED.metadata, imported_at=NOW()\`;
       return send(res, 200, { ok:true, fileName, totalRows,
         sheets:{pnl:sheets.pnl.length,cashFlow:sheets.cashFlow.length,balance:sheets.balance.length},
         importedAt:new Date().toISOString() });
@@ -216,7 +242,40 @@ export default async function handler(req, res) {
       const to = req.body?.to || '';
       const organization = String(req.body?.organization || '');
       const scoped = organization ? mapped.filter(t => String(t.organization || '').trim() === organization) : mapped;
+
       const report = buildPeriodReports(scoped, { from, to });
+      const sourceRows = await sql\`SELECT file_name, sheets, imported_at FROM public.core_management_workbooks WHERE workspace_id = ${workspaceId}::uuid AND workbook_key = 'klevo-management-2025' LIMIT 1\`;
+      const catalogRows = await sql\`SELECT source_key, file_name, source_type, period_from, period_to, supported_reports, authority, metadata, imported_at
+        FROM public.core_source_registry WHERE workspace_id = ${workspaceId}::uuid ORDER BY imported_at DESC\`;
+      const requestedFrom = from || report.from || '0001-01-01';
+      const requestedTo = to || report.to || '9999-12-31';
+      const overlaps = (a,b) => (!a || String(a) <= requestedTo) && (!b || String(b) >= requestedFrom);
+      const catalog = catalogRows.map(s => ({key:s.source_key,fileName:s.file_name,type:s.source_type,periodFrom:s.period_from,
+        periodTo:s.period_to,supportedReports:s.supported_reports||[],authority:s.authority,metadata:s.metadata||{},
+        importedAt:s.imported_at,selected:overlaps(s.period_from,s.period_to),
+        selectionReason:overlaps(s.period_from,s.period_to)?'Период источника пересекается с периодом отчёта.':'Источник не используется: период не пересекается с отчётом.'}));
+      const workbookSelected = catalog.some(s=>s.key==='klevo-management-2025' && s.selected);
+      const bankRows = await sql\`SELECT COUNT(*)::int AS row_count, MIN(transaction_date) AS period_from,
+        MAX(transaction_date) AS period_to, ARRAY_REMOVE(ARRAY_AGG(DISTINCT currency), NULL) AS currencies
+        FROM public.dc_transactions WHERE workspace_id=${workspaceId}::uuid
+        AND (source_data->>'sourceType'='bank_statement' OR source='bank_statement')\`;
+      const bank = bankRows[0] || {};
+      const bankSelected = Number(bank.row_count||0)>0 && overlaps(bank.period_from,bank.period_to);
+      report.sourceAnalysis = {period:{from:report.from,to:report.to},sources:[
+        ...(bankSelected?[{key:'bank-ledger',type:'bank_statement',fileName:'Банковские выписки / нормализованный реестр',
+          periodFrom:bank.period_from,periodTo:bank.period_to,rowCount:Number(bank.row_count),currencies:bank.currencies||[],
+          supports:['cash_flow','cash_basis_pnl'],selected:true,
+          reason:'Используется для фактического движения денег и кассового приближения P&L.'}]:[]),
+        ...catalog.map(s=>({...s,supports:s.supportedReports}))],
+        rules:[
+          'Банковская выписка подтверждает факт движения денег, дату, сумму и валюту; сама по себе не подтверждает начисленный доход или расход.',
+          'ОПУ является источником управленческого дохода, себестоимости, расходов и прибыли; банковские платежи не подменяют начисления.',
+          'ДДС берётся из управленческого листа ДДС, если он покрывает период; иначе строится по банковским операциям с явной пометкой о кассовой основе.',
+          'Баланс берётся из листа баланса на отчётную дату; выписка подтверждает только денежную часть баланса при наличии остатков.',
+          'Источники с непересекающимися периодами не включаются в расчёт выбранного периода.'
+        ]};
+      if (sourceRows[0] && workbookSelected) report.managementSource = {fileName:sourceRows[0].file_name,importedAt:sourceRows[0].imported_at,statements:buildWorkbookStatements(sourceRows[0].sheets)};
+      report.managementSourceAvailable = Boolean(sourceRows[0] && workbookSelected);
       const sourceRows = await sql`SELECT file_name, sheets, imported_at FROM public.core_management_workbooks WHERE workspace_id = ${workspaceId}::uuid AND workbook_key = 'klevo-management-2025' LIMIT 1`;
       if (sourceRows[0]) report.managementSource = { fileName: sourceRows[0].file_name, importedAt: sourceRows[0].imported_at, statements: buildWorkbookStatements(sourceRows[0].sheets) };
       const reviewQueue = scoped.map((t, index) => {
