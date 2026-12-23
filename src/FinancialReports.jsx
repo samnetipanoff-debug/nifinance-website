@@ -1,16 +1,14 @@
-import React,{useEffect,useMemo,useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import * as XLSX from 'xlsx';
-import {buildPeriodReports} from './financial-reports.js';
 import './management-reporting.css';
 const money=(n,c='')=>n===null||n===undefined?'—':new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(Number(n)||0)+(c?' '+c:'');
-export default function FinancialReports({transactions=[]}){
+const EMPTY_REPORT={from:'',to:'',currencies:[],pnlRows:[],pnlTotals:[],cashFlowDetails:[],cashFlowTotals:[],cashRows:[],balanceKnown:false,balanceAsOf:'',fallbackCount:0,noDateCount:0,pnlIncludedCount:0,periodCount:0,intercompanyRentEliminations:{},undatedTotals:[],zeroAmountCount:0,accountChart:[]};
+export default function FinancialReports(){
  const [from,setFrom]=useState(''),[to,setTo]=useState(''),[view,setView]=useState('pnl'),[organization,setOrganization]=useState('');
  const [engine,setEngine]=useState({loading:true,report:null,error:'',source:'Neon'});
  const [refreshKey,setRefreshKey]=useState(0),[aiLoading,setAiLoading]=useState(false),[aiSuggestions,setAiSuggestions]=useState([]),[aiMessage,setAiMessage]=useState('');
  const [workbookLoading,setWorkbookLoading]=useState(false),[workbookMessage,setWorkbookMessage]=useState('');
- const organizations=useMemo(()=>[...new Set(transactions.map(t=>String(t.organization||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),[transactions]);
- const scopedTransactions=useMemo(()=>organization?transactions.filter(t=>String(t.organization||'').trim()===organization):transactions,[transactions,organization]);
- const localPreview=useMemo(()=>buildPeriodReports(scopedTransactions,{from,to}),[scopedTransactions,from,to]);
+ const [organizations,setOrganizations]=useState([]);
  useEffect(()=>{
   let cancelled=false;
   const run=async()=>{
@@ -21,12 +19,12 @@ export default function FinancialReports({transactions=[]}){
     const response=await fetch('/api/core-reports',{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Id':credentials.workspaceId,'X-Workspace-Token':credentials.token},body:JSON.stringify({action:'generate',from,to,organization})});
     const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{throw new Error('Core API returned a non-JSON response: '+raw.slice(0,180))}
     if(!response.ok)throw new Error(data.error||'Core could not generate the report from Neon');
-    if(!cancelled)setEngine({loading:false,report:data.report,error:'',source:'Neon',generatedAt:data.generatedAt,reportRunId:data.reportRunId,transactionCount:data.transactionCount,mappedCount:data.mappedCount,aiAvailable:data.aiAvailable,reviewQueue:data.reviewQueue||[]});
+    if(!cancelled){setEngine({loading:false,report:data.report,error:'',source:'Neon',generatedAt:data.generatedAt,reportRunId:data.reportRunId,transactionCount:data.transactionCount,mappedCount:data.mappedCount,aiAvailable:data.aiAvailable,reviewQueue:data.reviewQueue||[]});setOrganizations(Array.isArray(data.organizations)?data.organizations:[]);}
    }catch(error){if(!cancelled)setEngine({loading:false,report:null,error:error.message||'Core report generation failed',source:'Neon'})}
   };
   run();return()=>{cancelled=true};
- },[from,to,organization,refreshKey,transactions.length]);
- const r=engine.report||localPreview;
+ },[from,to,organization,refreshKey]);
+ const r=engine.report||EMPTY_REPORT;
  const chosen=(from||r.from)+' — '+(to||r.to);
  const coreCredentials=()=>{try{return JSON.parse(localStorage.getItem('nifinance-data-center-credentials-v1')||'null')}catch{return null}};
 
