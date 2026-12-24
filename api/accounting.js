@@ -337,7 +337,7 @@ export default async function handler(req, res) {
 
     if (action === 'list-management-workbooks') {
       const rows = await sql`SELECT w.workbook_key,w.file_name,w.imported_at,
-          l.id AS link_id,l.entity_id,e.legal_name AS entity_name,l.status AS link_status,l.source_note
+          l.id AS link_id,l.entity_id,l.source_alias_id,e.legal_name AS entity_name,l.status AS link_status,l.source_note
         FROM public.core_management_workbooks w
         LEFT JOIN accounting.management_workbook_entity_links l
           ON l.workspace_id=w.workspace_id AND l.workbook_key=w.workbook_key
