@@ -16,7 +16,7 @@ const EVENT_TYPES = new Set([
 const ENTRY_TYPES = new Set(['standard','adjustment','accrual','revaluation','closing','opening','reversal','consolidation']);
 const ORIGIN_TYPES = new Set(['bank_statement','invoice','contract','payroll','inventory','tax_document','management_workbook','manual','other']);
 const validUuid = value => UUID.test(String(value || ''));
-const validDate = value => DATE.test(String(value || '')) && !Number.isNaN(Date.parse(value));
+const validDate = value => { if (!DATE.test(String(value || ''))) return false; const d = new Date(String(value) + 'T00:00:00Z'); return !Number.isNaN(d.valueOf()) && d.toISOString().slice(0,10) === String(value); };
 const cleanText = (value, max = 500) => String(value || '').trim().slice(0, max);
 
 async function authenticate(sql, workspaceId, token) {
@@ -98,6 +98,152 @@ export default async function handler(req, res) {
       return send(res, 200, { entities, books, periods });
     }
 
+    if (action === 'create-entity') {
+      const entityKey = cleanText(body.entityKey,80);
+      const legalName = cleanText(body.legalName,300);
+      const currency = cleanText(body.functionalCurrency,3).toUpperCase();
+      const countryCode = cleanText(body.countryCode,2).toUpperCase() || null;
+      if (!/^[A-Za-z0-9._-]{2,80}$/.test(entityKey) || !legalName || !/^[A-Z]{3}$/.test(currency)) {
+        return send(res, 400, { error: 'entityKey, legalName and a three-letter functionalCurrency are required' });
+      }
+      const rows = await sql`INSERT INTO accounting.entities(
+          workspace_id,entity_key,legal_name,display_name,country_code,functional_currency,created_at,updated_at
+        )
+        SELECT ${workspaceId}::uuid,${entityKey},${legalName},${cleanText(body.displayName,200) || null},
+          ${countryCode},c.currency_code,now(),now()
+        FROM accounting.currencies c WHERE c.currency_code=${currency}
+        RETURNING id,entity_key,legal_name,country_code,functional_currency,status`;
+      if (!rows[0]) return send(res, 400, { error: 'Currency is not configured in the accounting currency registry' });
+      return send(res, 201, { entity: rows[0] });
+    }
+
+    if (action === 'create-book') {
+      if (!validUuid(body.entityId)) return send(res, 400, { error: 'Valid entityId is required' });
+      const standardCode = cleanText(body.standardCode,40).toUpperCase();
+      const bookCode = cleanText(body.bookCode,80);
+      const bookName = cleanText(body.bookName,200);
+      const versionId = body.standardVersionId || null;
+      if (!standardCode || !bookCode || !bookName || (versionId && !validUuid(versionId))) {
+        return send(res, 400, { error: 'standardCode, bookCode and bookName are required' });
+      }
+      const rows = await sql`INSERT INTO accounting.books(
+          workspace_id,entity_id,standard_id,standard_version_id,book_code,book_name,book_type,presentation_currency
+        )
+        SELECT e.workspace_id,e.id,s.id,${versionId}::uuid,${bookCode},${bookName},
+          CASE WHEN ${standardCode}='MANAGEMENT' THEN 'management' ELSE 'statutory' END,
+          nullif(${cleanText(body.presentationCurrency,3).toUpperCase()},'')::char(3)
+        FROM accounting.entities e
+        JOIN accounting.accounting_standards s ON s.standard_code=${standardCode} AND s.status='active'
+        WHERE e.workspace_id=${workspaceId}::uuid AND e.id=${body.entityId}::uuid
+        RETURNING id,entity_id,book_code,book_name,book_type,status`;
+      if (!rows[0]) return send(res, 404, { error: 'Entity or accounting standard was not found' });
+      return send(res, 201, { book: rows[0] });
+    }
+
+    if (action === 'create-period') {
+      if (!validUuid(body.bookId) || !validDate(body.dateFrom) || !validDate(body.dateTo) || body.dateFrom > body.dateTo) {
+        return send(res, 400, { error: 'Valid bookId, dateFrom and dateTo are required' });
+      }
+      const periodCode = cleanText(body.periodCode,80);
+      if (!periodCode) return send(res, 400, { error: 'periodCode is required' });
+      const periodType = ['month','quarter','year','custom'].includes(body.periodType) ? body.periodType : 'custom';
+      const rows = await sql`INSERT INTO accounting.periods(workspace_id,book_id,period_code,period_type,date_from,date_to)
+        SELECT ${workspaceId}::uuid,b.id,${periodCode},${periodType},${body.dateFrom}::date,${body.dateTo}::date
+        FROM accounting.books b
+        WHERE b.workspace_id=${workspaceId}::uuid AND b.id=${body.bookId}::uuid AND b.status='active'
+        RETURNING id,book_id,period_code,period_type,date_from,date_to,status`;
+      if (!rows[0]) return send(res, 404, { error: 'Active book was not found' });
+      return send(res, 201, { period: rows[0] });
+    }
+
+    if (action === 'create-account') {
+      if (!validUuid(body.bookId)) return send(res, 400, { error: 'Valid bookId is required' });
+      const accountCode = cleanText(body.accountCode,60);
+      const accountName = cleanText(body.accountName,200);
+      const accountType = cleanText(body.accountType,40);
+      const normalBalance = cleanText(body.normalBalance,10);
+      const accountTypes = new Set(['asset','liability','equity','revenue','expense','contra_asset','contra_liability','contra_equity','other_income','other_expense']);
+      if (!accountCode || !accountName || !accountTypes.has(accountType) || !['debit','credit'].includes(normalBalance)) {
+        return send(res, 400, { error: 'Valid accountCode, accountName, accountType and normalBalance are required' });
+      }
+      const cashFlowClass = ['operating','investing','financing','non_cash','unclassified'].includes(body.cashFlowClass) ? body.cashFlowClass : null;
+      const rows = await sql`INSERT INTO accounting.accounts(
+          workspace_id,book_id,account_code,account_name,account_type,normal_balance,
+          is_postable,requires_counterparty,requires_currency,cash_flow_class,reporting_tags
+        )
+        SELECT ${workspaceId}::uuid,b.id,${accountCode},${accountName},${accountType},${normalBalance},
+          ${body.isPostable !== false},${body.requiresCounterparty === true},${body.requiresCurrency === true},
+          ${cashFlowClass},${JSON.stringify(body.reportingTags || {})}::jsonb
+        FROM accounting.books b
+        WHERE b.workspace_id=${workspaceId}::uuid AND b.id=${body.bookId}::uuid
+        RETURNING id,book_id,account_code,account_name,account_type,normal_balance,is_postable`;
+      if (!rows[0]) return send(res, 404, { error: 'Book was not found' });
+      return send(res, 201, { account: rows[0] });
+    }
+
+    if (action === 'create-source-alias') {
+      if (!validUuid(body.entityId)) return send(res, 400, { error: 'Valid entityId is required' });
+      const sourceValue = cleanText(body.sourceValue,300);
+      const sourceSystem = ['data_center','bank_statement','management_workbook','invoice','other'].includes(body.sourceSystem) ? body.sourceSystem : 'data_center';
+      if (!sourceValue) return send(res, 400, { error: 'sourceValue is required' });
+      const rows = await sql`INSERT INTO accounting.entity_source_aliases(
+          workspace_id,entity_id,source_system,source_value,normalized_value,effective_from,effective_to,status,metadata,created_by
+        )
+        SELECT ${workspaceId}::uuid,e.id,${sourceSystem},${sourceValue},lower(btrim(${sourceValue})),
+          ${body.effectiveFrom || null}::date,${body.effectiveTo || null}::date,'draft',
+          ${JSON.stringify(body.metadata || {})}::jsonb,${cleanText(body.actor,120) || null}
+        FROM accounting.entities e
+        WHERE e.workspace_id=${workspaceId}::uuid AND e.id=${body.entityId}::uuid
+        RETURNING id,entity_id,source_system,source_value,status,effective_from,effective_to`;
+      if (!rows[0]) return send(res, 404, { error: 'Entity was not found' });
+      return send(res, 201, { alias: rows[0], note: 'Alias must be approved before source transactions can be assigned to this entity' });
+    }
+
+    if (action === 'approve-source-alias') {
+      if (!validUuid(body.aliasId)) return send(res, 400, { error: 'Valid aliasId is required' });
+      const rows = await sql`
+        WITH changed AS (
+          UPDATE accounting.entity_source_aliases
+          SET status='approved',approved_at=now(),approved_by=${cleanText(body.actor,120) || null}
+          WHERE workspace_id=${workspaceId}::uuid AND id=${body.aliasId}::uuid AND status='draft'
+          RETURNING id,entity_id,source_system,source_value,status
+        ), audit AS (
+          INSERT INTO accounting.audit_events(workspace_id,entity_type,entity_id,action,actor_id,after_data)
+          SELECT ${workspaceId}::uuid,'entity_source_alias',id,'approved',${cleanText(body.actor,120) || null},
+            jsonb_build_object('entity_id',entity_id,'source_system',source_system,'source_value',source_value)
+          FROM changed RETURNING id
+        )
+        SELECT * FROM changed
+      `;
+      if (!rows[0]) return send(res, 409, { error: 'Alias was not found or is not awaiting approval' });
+      return send(res, 200, { alias: rows[0] });
+    }
+
+    if (action === 'unlinked-source-transactions') {
+      const limit = Math.max(1, Math.min(200, Number(body.limit) || 100));
+      const offset = Math.max(0, Number(body.offset) || 0);
+      const organization = cleanText(body.organization,300);
+      const status = cleanText(body.entityMatchStatus,40);
+      const [rows,count] = await Promise.all([
+        sql`SELECT source_transaction_id,transaction_key,source_date_raw,source_date_parsed,date_parse_status,
+            amount,currency_raw,direction,counterparty_name,description,reference,data_center_category,
+            data_center_status,source_organization,source_operation_type,source_role,source_accounting_basis,
+            matched_entity_id,entity_match_status
+          FROM accounting.v_unlinked_source_transactions
+          WHERE workspace_id=${workspaceId}::uuid
+            AND (${organization}='' OR source_organization=${organization})
+            AND (${status}='' OR entity_match_status=${status})
+          ORDER BY source_date_parsed DESC NULLS LAST,transaction_key
+          LIMIT ${limit} OFFSET ${offset}`,
+        sql`SELECT count(*)::int AS total
+          FROM accounting.v_unlinked_source_transactions
+          WHERE workspace_id=${workspaceId}::uuid
+            AND (${organization}='' OR source_organization=${organization})
+            AND (${status}='' OR entity_match_status=${status})`
+      ]);
+      return send(res, 200, { rows, total: Number(count[0]?.total || 0), limit, offset });
+    }
+
     if (action === 'list-accounts') {
       if (!validUuid(body.bookId)) return send(res, 400, { error: 'Valid bookId is required' });
       const rows = await sql`SELECT id,account_code,account_name,account_type,normal_balance,is_postable,is_active,
@@ -176,10 +322,21 @@ export default async function handler(req, res) {
             ${amount},${currency},'review',${originType},${JSON.stringify(body.metadata || {})}::jsonb,${cleanText(body.actor,120) || null}
           FROM accounting.entities e
           WHERE e.workspace_id=${workspaceId}::uuid AND e.id=${entityId}::uuid
-            AND (${sourceTransactionId}::uuid IS NULL OR EXISTS (
-              SELECT 1 FROM public.dc_transactions t
-              WHERE t.workspace_id=${workspaceId}::uuid AND t.id=${sourceTransactionId}::uuid
-            ))
+            AND (
+              ${sourceTransactionId}::uuid IS NULL OR EXISTS (
+                SELECT 1
+                FROM public.dc_transactions t
+                JOIN accounting.entity_source_aliases a
+                  ON a.workspace_id=t.workspace_id
+                 AND a.source_system='data_center'
+                 AND a.entity_id=e.id
+                 AND a.normalized_value=lower(btrim(t.source_data->>'organization'))
+                 AND a.status='approved'
+                 AND (a.effective_from IS NULL OR a.effective_from<=accounting.try_parse_source_date(t.transaction_date))
+                 AND (a.effective_to IS NULL OR a.effective_to>=accounting.try_parse_source_date(t.transaction_date))
+                WHERE t.workspace_id=${workspaceId}::uuid AND t.id=${sourceTransactionId}::uuid
+              )
+            )
           RETURNING id,event_key
         ), source_link AS (
           INSERT INTO accounting.event_sources(
