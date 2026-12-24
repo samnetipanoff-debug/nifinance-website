@@ -99,3 +99,6 @@ Observed on the isolated validation branch:
 - Balance sheet at 31 December 2025 is out of balance by RUB 1,762,121.19.
 
 These diagnostics are not statutory accounting results and no source transactions were posted. The exact source organization alias and workbook link are test-only on the isolated Neon branch.
+
+
+The US GAAP standard-version registry includes an internal 2025 period marker (`US-GAAP-2025`) and a 2026 marker (`US-GAAP-2026`). These markers select effective-date configurations only; neither is a substitute for the FASB Codification or a complete snapshot of its requirements.
