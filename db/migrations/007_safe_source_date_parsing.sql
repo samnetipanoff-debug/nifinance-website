@@ -53,12 +53,6 @@ SELECT
   t.id AS source_transaction_id,
   t.transaction_key,
   t.transaction_date AS source_date_raw,
-  accounting.try_parse_source_date(t.transaction_date) AS source_date_parsed,
-  CASE
-    WHEN t.transaction_date IS NULL OR btrim(t.transaction_date)='' THEN 'missing'
-    WHEN accounting.try_parse_source_date(t.transaction_date) IS NULL THEN 'unparseable'
-    ELSE 'parsed'
-  END AS date_parse_status,
   t.amount,
   NULLIF(upper(btrim(t.currency)),'') AS currency_raw,
   t.direction,
@@ -74,7 +68,13 @@ SELECT
   t.source_data->>'operationType' AS source_operation_type,
   t.source_data->>'role' AS source_role,
   COALESCE(t.source_data->>'accountingBasis',t.source_data->>'basis',t.source_data->>'sourceBasis') AS source_accounting_basis,
-  t.source_data AS original_source_metadata
+  t.source_data AS original_source_metadata,
+  accounting.try_parse_source_date(t.transaction_date) AS source_date_parsed,
+  CASE
+    WHEN t.transaction_date IS NULL OR btrim(t.transaction_date)='' THEN 'missing'
+    WHEN accounting.try_parse_source_date(t.transaction_date) IS NULL THEN 'unparseable'
+    ELSE 'parsed'
+  END AS date_parse_status
 FROM public.dc_transactions t
 WHERE NOT EXISTS (
   SELECT 1 FROM accounting.event_sources s
