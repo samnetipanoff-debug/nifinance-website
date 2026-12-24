@@ -139,7 +139,7 @@ export default function AccountingWorkspace({credentials}){
     <button className="acct-secondary" disabled={busy||!selectedEntity||!selectedOrganization||!!selectedAlias} onClick={createSourceAlias}>1. CREATE SOURCE ALIAS</button>
     <button className="acct-secondary" disabled={busy||!selectedAlias||selectedAlias.status!=='draft'} onClick={approveSourceAlias}>2. APPROVE ALIAS</button>
     <button className="acct-secondary" disabled={busy||!selectedAlias||selectedAlias.status!=='approved'||!!workbookLink} onClick={createWorkbookLink}>3. CREATE WORKBOOK LINK</button>
-    <button className="acct-secondary" disabled={busy||!workbookLink||workbookLink.link_status!=='draft'} onClick={approveWorkbookLink}>4. APPROVE LINK</button>
+    <button className="acct-secondary" disabled={busy||!workbookLink||workbookLink.link_status!=='draft'||selectedAlias?.status!=='approved'} onClick={approveWorkbookLink}>4. APPROVE LINK</button>
     <button className="acct-primary" disabled={busy||!workbookLink||workbookLink.link_status!=='approved'} onClick={loadReconciliation}>RUN RECONCILIATION</button>
    </div>
    {selectedWorkbookRecord?.link_status&&<p className="acct-hint">Workbook link: <b>{selectedWorkbookRecord.link_status}</b> · {selectedWorkbookRecord.entity_name||'—'} · exact source alias {selectedWorkbookRecord.source_alias_id?'selected':'not selected'}.</p>}
