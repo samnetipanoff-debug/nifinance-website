@@ -55,7 +55,7 @@ export default function AccountingWorkspace({credentials}){
  },'Legal entity created.');
  const createBook=()=>run(async()=>{
   if(!selectedEntity)throw new Error('Create or select a legal entity first.');
-  const result=await request({action:'create-book',entityId:selectedEntity,...bookForm});
+  const result=await request({action:'create-book',entityId:selectedEntity,effectiveDate:dateRange.from,...bookForm});
   setSelectedBook(result.book.id);
  },'Accounting book created.');
  const createPeriod=()=>run(async()=>{
