@@ -123,13 +123,17 @@ export default async function handler(req, res) {
       const bookCode = cleanText(body.bookCode,80);
       const bookName = cleanText(body.bookName,200);
       const versionId = body.standardVersionId || null;
+      const effectiveDate = validDate(body.effectiveDate) ? body.effectiveDate : new Date().toISOString().slice(0,10);
       if (!standardCode || !bookCode || !bookName || (versionId && !validUuid(versionId))) {
         return send(res, 400, { error: 'standardCode, bookCode and bookName are required' });
       }
       const rows = await sql`INSERT INTO accounting.books(
           workspace_id,entity_id,standard_id,standard_version_id,book_code,book_name,book_type,presentation_currency
         )
-        SELECT e.workspace_id,e.id,s.id,${versionId}::uuid,${bookCode},${bookName},
+        SELECT e.workspace_id,e.id,s.id,COALESCE(${versionId}::uuid,(SELECT sv.id FROM accounting.standard_versions sv
+          WHERE sv.standard_id=s.id AND (sv.effective_from IS NULL OR sv.effective_from<=${effectiveDate}::date)
+            AND (sv.effective_to IS NULL OR sv.effective_to>=${effectiveDate}::date)
+          ORDER BY sv.effective_from DESC NULLS LAST LIMIT 1)),${bookCode},${bookName},
           CASE WHEN ${standardCode}='MANAGEMENT' THEN 'management' ELSE 'statutory' END,
           nullif(${cleanText(body.presentationCurrency,3).toUpperCase()},'')::char(3)
         FROM accounting.entities e
