@@ -54,7 +54,7 @@ export default function AccountingWorkspace({credentials}){
  useEffect(()=>{setSelectedChart(applicableCharts[0]?.id||'')},[activeBook?.standard_code,charts]);
  useEffect(()=>{setSelectedTemplate(applicableTemplates.find(t=>t.statement_code==='income_statement')?.id||applicableTemplates[0]?.id||'')},[activeBook?.standard_code,templates]);
  useEffect(()=>{const alias=sourceAliases.find(a=>a.entity_id===selectedEntity&&a.source_system==='data_center'&&a.normalized_value===selectedSourceOrganization);setSelectedAliasId(alias?.id||'')},[selectedEntity,selectedSourceOrganization,sourceAliases]);
- useEffect(()=>{if(selectedWorkbookRecord?.entity_id){setSelectedEntity(selectedWorkbookRecord.entity_id);setSelectedAliasId(selectedWorkbookRecord.source_alias_id||'')}},[selectedWorkbookRecord?.entity_id,selectedWorkbookRecord?.source_alias_id]);
+ useEffect(()=>{if(selectedWorkbookRecord?.entity_id){setSelectedEntity(selectedWorkbookRecord.entity_id);setSelectedAliasId(selectedWorkbookRecord.source_alias_id||'');const linkedAlias=sourceAliases.find(a=>a.id===selectedWorkbookRecord.source_alias_id);if(linkedAlias)setSelectedSourceOrganization(linkedAlias.normalized_value)}},[selectedWorkbookRecord?.entity_id,selectedWorkbookRecord?.source_alias_id,sourceAliases]);
 
  const run=async(fn,success)=>{
   setBusy(true);setError('');setNotice('');
@@ -131,8 +131,8 @@ export default function AccountingWorkspace({credentials}){
    <div className="core-panel-head"><div><small>DATA RECONCILIATION / SOURCE LINKING</small><h2>Management workbook ↔ bank ledger</h2><p>Explicitly link a management workbook to one legal entity and one approved source-organization alias. The reconciliation is read-only.</p></div><span className="acct-tag">{workbooks.length} WORKBOOKS</span></div>
    <div className="acct-report-controls">
     <label className="acct-field">Management workbook<select value={selectedWorkbook} onChange={e=>{setSelectedWorkbook(e.target.value);setReconciliation(null)}}><option value="">Select workbook…</option>{workbooks.map(w=><option key={w.workbook_key} value={w.workbook_key}>{w.file_name} · {w.link_status||'not linked'}</option>)}</select></label>
-    <label className="acct-field">Legal entity<select value={selectedEntity} onChange={e=>{setSelectedEntity(e.target.value);setSelectedAliasId('')}}><option value="">Select entity…</option>{entities.map(e=><option key={e.id} value={e.id}>{e.legal_name}</option>)}</select></label>
-    <label className="acct-field">Source organization in Data Center<select value={selectedSourceOrganization} onChange={e=>{setSelectedSourceOrganization(e.target.value);setSelectedAliasId('')}}><option value="">Select source…</option>{sourceOrganizations.map(o=><option key={o.normalized_value} value={o.normalized_value}>{o.source_value} · {o.transaction_count.toLocaleString()} rows</option>)}</select></label>
+    <label className="acct-field">Legal entity<select value={selectedEntity} disabled={!!workbookLink} onChange={e=>{setSelectedEntity(e.target.value);setSelectedAliasId('')}}><option value="">Select entity…</option>{entities.map(e=><option key={e.id} value={e.id}>{e.legal_name}</option>)}</select></label>
+    <label className="acct-field">Source organization in Data Center<select value={selectedSourceOrganization} disabled={!!workbookLink} onChange={e=>{setSelectedSourceOrganization(e.target.value);setSelectedAliasId('')}}><option value="">Select source…</option>{sourceOrganizations.map(o=><option key={o.normalized_value} value={o.normalized_value}>{o.source_value} · {o.transaction_count.toLocaleString()} rows</option>)}</select></label>
     <label className="acct-field">Selected alias<input readOnly value={selectedAlias?selectedAlias.status+' · '+selectedAlias.source_value:'No alias for this entity/source pair'}/></label>
    </div>
    <div className="acct-actions">
