@@ -312,6 +312,29 @@ export default async function handler(req, res) {
       return send(res, 200, { rows, count: rows.length });
     }
 
+    if (action === 'list-source-organizations') {
+      const rows = await sql`SELECT lower(btrim(source_data->>'organization')) AS normalized_value,
+          min(source_data->>'organization') AS source_value,count(*)::int AS transaction_count,
+          min(accounting.try_parse_source_date(transaction_date)) AS first_date,
+          max(accounting.try_parse_source_date(transaction_date)) AS last_date
+        FROM public.dc_transactions
+        WHERE workspace_id=${workspaceId}::uuid
+          AND NULLIF(btrim(source_data->>'organization'),'') IS NOT NULL
+        GROUP BY lower(btrim(source_data->>'organization'))
+        ORDER BY transaction_count DESC`;
+      return send(res, 200, { organizations: rows });
+    }
+
+    if (action === 'list-source-aliases') {
+      const rows = await sql`SELECT a.id,a.entity_id,e.legal_name,a.source_system,a.source_value,
+          a.normalized_value,a.status,a.effective_from,a.effective_to,a.approved_at
+        FROM accounting.entity_source_aliases a
+        JOIN accounting.entities e ON e.workspace_id=a.workspace_id AND e.id=a.entity_id
+        WHERE a.workspace_id=${workspaceId}::uuid
+        ORDER BY a.created_at DESC`;
+      return send(res, 200, { aliases: rows });
+    }
+
     if (action === 'list-management-workbooks') {
       const rows = await sql`SELECT w.workbook_key,w.file_name,w.imported_at,
           l.id AS link_id,l.entity_id,e.legal_name AS entity_name,l.status AS link_status,l.source_note
@@ -326,18 +349,18 @@ export default async function handler(req, res) {
 
     if (action === 'create-management-workbook-link') {
       const workbookKey = cleanText(body.workbookKey,120);
-      if (!workbookKey || !validUuid(body.entityId)) return send(res, 400, { error: 'workbookKey and valid entityId are required' });
+      if (!workbookKey || !validUuid(body.entityId) || !validUuid(body.sourceAliasId)) return send(res, 400, { error: 'workbookKey, entityId and sourceAliasId are required' });
       const exists = await sql`SELECT 1 FROM public.core_management_workbooks
         WHERE workspace_id=${workspaceId}::uuid AND workbook_key=${workbookKey} LIMIT 1`;
       if (!exists[0]) return send(res, 404, { error: 'Management workbook was not found' });
       const alias = await sql`SELECT id FROM accounting.entity_source_aliases
         WHERE workspace_id=${workspaceId}::uuid AND entity_id=${body.entityId}::uuid
-          AND source_system='data_center' AND status='approved' LIMIT 1`;
+          AND id=${body.sourceAliasId}::uuid AND source_system='data_center' AND status='approved' LIMIT 1`;
       if (!alias[0]) return send(res, 409, { error: 'Approve a Data Center organization alias for this entity before linking the workbook' });
       const rows = await sql`INSERT INTO accounting.management_workbook_entity_links(
-          workspace_id,workbook_key,entity_id,status,source_note,created_by
+          workspace_id,workbook_key,entity_id,source_alias_id,status,source_note,created_by
         )
-        SELECT ${workspaceId}::uuid,${workbookKey},e.id,'draft',${cleanText(body.sourceNote,1000) || null},${cleanText(body.actor,120) || null}
+        SELECT ${workspaceId}::uuid,${workbookKey},e.id,${body.sourceAliasId}::uuid,'draft',${cleanText(body.sourceNote,1000) || null},${cleanText(body.actor,120) || null}
         FROM accounting.entities e
         WHERE e.workspace_id=${workspaceId}::uuid AND e.id=${body.entityId}::uuid
         RETURNING id,workbook_key,entity_id,status`;
@@ -355,7 +378,7 @@ export default async function handler(req, res) {
             AND EXISTS (
               SELECT 1 FROM accounting.entity_source_aliases a
               WHERE a.workspace_id=l.workspace_id AND a.entity_id=l.entity_id
-                AND a.source_system='data_center' AND a.status='approved'
+                AND a.id=l.source_alias_id AND a.source_system='data_center' AND a.status='approved'
             )
           RETURNING id,workbook_key,entity_id,status
         ), audit AS (
