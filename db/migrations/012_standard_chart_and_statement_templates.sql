@@ -177,7 +177,7 @@ ON CONFLICT DO NOTHING;
 
 -- Chart template headers.
 INSERT INTO reporting.chart_templates(standard_id,template_code,template_name,version_label,source_reference,effective_from,status,metadata)
-SELECT s.id,x.code,x.name,x.version,x.source,x.effective,'active',x.meta::jsonb
+SELECT s.id,x.code,x.name,x.version,x.source,x.effective::date,'active',x.meta::jsonb
 FROM accounting.accounting_standards s
 JOIN (VALUES
  ('IFRS','IFRS_BASE','IFRS general-purpose starter chart','v1','https://www.ifrs.org/issued-standards/','2020-01-01','{"nature":"internal_starter_chart","not_prescribed_by_ifrs":true}'),
