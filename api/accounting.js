@@ -285,6 +285,108 @@ export default async function handler(req, res) {
       return send(res, 200, { rows, count: rows.length });
     }
 
+    if (action === 'create-statement-template') {
+      const standardCode = cleanText(body.standardCode,40).toUpperCase();
+      const statementCode = cleanText(body.statementCode,40);
+      const templateCode = cleanText(body.templateCode,80);
+      const templateName = cleanText(body.templateName,200);
+      const versionLabel = cleanText(body.versionLabel,80);
+      if (!['income_statement','balance_sheet','cash_flow','changes_in_equity'].includes(statementCode) ||
+          !standardCode || !templateCode || !templateName || !versionLabel) {
+        return send(res, 400, { error: 'standardCode, valid statementCode, templateCode, templateName and versionLabel are required' });
+      }
+      if (body.effectiveFrom && !validDate(body.effectiveFrom)) return send(res, 400, { error: 'Invalid effectiveFrom' });
+      if (body.effectiveTo && !validDate(body.effectiveTo)) return send(res, 400, { error: 'Invalid effectiveTo' });
+      const rows = await sql`INSERT INTO reporting.statement_templates(
+          standard_id,statement_code,template_code,template_name,version_label,effective_from,effective_to,status,metadata
+        )
+        SELECT s.id,${statementCode},${templateCode},${templateName},${versionLabel},
+          ${body.effectiveFrom || null}::date,${body.effectiveTo || null}::date,'draft',
+          ${JSON.stringify(body.metadata || {})}::jsonb
+        FROM accounting.accounting_standards s
+        WHERE s.standard_code=${standardCode} AND s.status='active'
+        RETURNING id,statement_code,template_code,template_name,version_label,status`;
+      if (!rows[0]) return send(res, 404, { error: 'Accounting standard was not found' });
+      return send(res, 201, { template: rows[0] });
+    }
+
+    if (action === 'create-statement-line') {
+      if (!validUuid(body.templateId)) return send(res, 400, { error: 'Valid templateId is required' });
+      const lineCode = cleanText(body.lineCode,80);
+      const lineLabel = cleanText(body.lineLabel,200);
+      const parentLineCode = cleanText(body.parentLineCode,80);
+      const lineKind = ['heading','account','subtotal','formula'].includes(body.lineKind) ? body.lineKind : 'account';
+      const signMultiplier = Number(body.signMultiplier) === -1 ? -1 : 1;
+      if (!lineCode || !lineLabel) return send(res, 400, { error: 'lineCode and lineLabel are required' });
+      const rows = await sql`INSERT INTO reporting.statement_lines(
+          template_id,line_code,line_label,parent_line_id,sort_order,line_kind,sign_multiplier,formula_json,is_visible
+        )
+        SELECT t.id,${lineCode},${lineLabel},p.id,${Number(body.sortOrder) || 0},${lineKind},${signMultiplier},
+          ${JSON.stringify(body.formula || {})}::jsonb,${body.isVisible !== false}
+        FROM reporting.statement_templates t
+        LEFT JOIN reporting.statement_lines p
+          ON p.template_id=t.id AND p.line_code=${parentLineCode}
+        WHERE t.id=${body.templateId}::uuid AND t.status='draft'
+          AND (${parentLineCode}='' OR p.id IS NOT NULL)
+        RETURNING id,template_id,line_code,line_label,parent_line_id,sort_order,line_kind`;
+      if (!rows[0]) return send(res, 409, { error: 'Draft template or parent line was not found' });
+      return send(res, 201, { line: rows[0] });
+    }
+
+    if (action === 'activate-statement-template') {
+      if (!validUuid(body.templateId)) return send(res, 400, { error: 'Valid templateId is required' });
+      const rows = await sql`UPDATE reporting.statement_templates t
+        SET status='active'
+        WHERE t.id=${body.templateId}::uuid AND EXISTS (
+          SELECT 1 FROM reporting.statement_lines sl WHERE sl.template_id=t.id
+        )
+        RETURNING id,standard_id,statement_code,template_code,version_label,status`;
+      if (!rows[0]) return send(res, 409, { error: 'Template was not found or contains no statement lines' });
+      return send(res, 200, { template: rows[0] });
+    }
+
+    if (action === 'create-account-mapping') {
+      if (!validUuid(body.bookId) || !validUuid(body.accountId) || !validUuid(body.statementLineId)) {
+        return send(res, 400, { error: 'Valid bookId, accountId and statementLineId are required' });
+      }
+      if (body.effectiveFrom && !validDate(body.effectiveFrom)) return send(res, 400, { error: 'Invalid effectiveFrom' });
+      if (body.effectiveTo && !validDate(body.effectiveTo)) return send(res, 400, { error: 'Invalid effectiveTo' });
+      const rows = await sql`INSERT INTO reporting.account_mappings(
+          workspace_id,book_id,account_id,statement_line_id,effective_from,effective_to,
+          status,mapping_source,sign_multiplier,notes
+        )
+        SELECT ${workspaceId}::uuid,b.id,a.id,sl.id,${body.effectiveFrom || null}::date,${body.effectiveTo || null}::date,
+          'draft',${['manual','imported','rule','ai_suggested'].includes(body.mappingSource) ? body.mappingSource : 'manual'},
+          ${Number(body.signMultiplier) === -1 ? -1 : 1},${cleanText(body.notes,1000) || null}
+        FROM accounting.books b
+        JOIN accounting.accounts a ON a.workspace_id=b.workspace_id AND a.book_id=b.id AND a.id=${body.accountId}::uuid
+        JOIN reporting.statement_lines sl ON sl.id=${body.statementLineId}::uuid
+        WHERE b.workspace_id=${workspaceId}::uuid AND b.id=${body.bookId}::uuid
+        RETURNING id,book_id,account_id,statement_line_id,status,effective_from,effective_to`;
+      if (!rows[0]) return send(res, 404, { error: 'Book, account or statement line was not found' });
+      return send(res, 201, { mapping: rows[0] });
+    }
+
+    if (action === 'approve-account-mapping') {
+      if (!validUuid(body.mappingId)) return send(res, 400, { error: 'Valid mappingId is required' });
+      const rows = await sql`
+        WITH changed AS (
+          UPDATE reporting.account_mappings
+          SET status='approved',approved_at=now(),approved_by=${cleanText(body.actor,120) || null}
+          WHERE workspace_id=${workspaceId}::uuid AND id=${body.mappingId}::uuid AND status='draft'
+          RETURNING id,book_id,account_id,statement_line_id,status
+        ), audit AS (
+          INSERT INTO accounting.audit_events(workspace_id,entity_type,entity_id,action,actor_id,after_data)
+          SELECT ${workspaceId}::uuid,'account_mapping',id,'approved',${cleanText(body.actor,120) || null},
+            jsonb_build_object('book_id',book_id,'account_id',account_id,'statement_line_id',statement_line_id)
+          FROM changed RETURNING id
+        )
+        SELECT * FROM changed
+      `;
+      if (!rows[0]) return send(res, 409, { error: 'Mapping was not found or is not awaiting approval' });
+      return send(res, 200, { mapping: rows[0] });
+    }
+
     if (action === 'mapping-gaps') {
       if (!validUuid(body.bookId)) return send(res, 400, { error: 'Valid bookId is required' });
       const rows = await sql`SELECT account_id,account_code,account_name,account_type
