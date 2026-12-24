@@ -85,3 +85,17 @@ For IFRS, templates are date-versioned around IFRS 18's effective date. IFRS 18 
 For US GAAP, the FASB Codification remains the authoritative source for nongovernmental entities (subject to SEC requirements for registrants). The starter chart and layouts do not encode the Codification's recognition, measurement or disclosure topics. See https://fasb.org/standards.
 
 For РСБУ, the seeded account subset references Order 94н, but the currently accessible text was from secondary databases rather than the official publication source. Do not use the template as a statutory chart until the authoritative current text and applicable amendments are verified. See the accessible secondary copy only for research: https://www.consultant.ru/document/cons_doc_LAW_29165/.
+
+
+## 7. Management workbook reconciliation findings
+
+The workbook `PL pday KLEVO Sochi (4).xlsx` is stored in the existing Core workbook table and remains a separate management-accounting source. The new reconciliation views link it to a Data Center organization only after an explicit entity alias is approved.
+
+Observed on the isolated validation branch:
+- P&L monthly revenue totals RUB 437,788,358.44 and reconcile to the workbook's annual revenue RUB 437,788,358.40 within RUB 0.04.
+- Cash-flow revenue data is present only for January–July (RUB 259,534,788.06). August–December cash-flow values are missing even though the P&L sheet contains revenue for those months.
+- January–July workbook bank plus in-transit receipts total RUB 214,843,629.56. Bank statement card settlements and customer payments total RUB 216,090,856.31 for the same period; difference RUB 1,247,226.75 (about 0.58%).
+- Bank receipt matching uses operation type, not the imported category label. Cash collection is excluded from sales receipts and shown separately to avoid double-counting internal movement of cash.
+- Balance sheet at 31 December 2025 is out of balance by RUB 1,762,121.19.
+
+These diagnostics are not statutory accounting results and no source transactions were posted. The exact source organization alias and workbook link are test-only on the isolated Neon branch.
