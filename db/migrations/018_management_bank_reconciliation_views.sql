@@ -24,6 +24,7 @@ CREATE TABLE accounting.management_workbook_entity_links (
   workspace_id uuid NOT NULL,
   workbook_key text NOT NULL,
   entity_id uuid NOT NULL,
+  source_alias_id uuid REFERENCES accounting.entity_source_aliases(id) ON DELETE RESTRICT,
   status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','retired')),
   source_note text,
   created_by text,
@@ -80,6 +81,7 @@ WITH workbook AS (
     ON link.workspace_id=t.workspace_id AND link.status='approved'
   JOIN accounting.entity_source_aliases alias
     ON alias.workspace_id=t.workspace_id AND alias.entity_id=link.entity_id
+   AND alias.id=link.source_alias_id
    AND alias.source_system='data_center' AND alias.status='approved'
    AND alias.normalized_value=lower(btrim(t.source_data->>'organization'))
    AND (alias.effective_from IS NULL OR alias.effective_from<=accounting.try_parse_source_date(t.transaction_date))
