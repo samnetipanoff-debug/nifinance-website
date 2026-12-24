@@ -88,8 +88,10 @@ export default async function handler(req, res) {
           FROM accounting.entities WHERE workspace_id=${workspaceId}::uuid ORDER BY legal_name`,
         sql`SELECT b.id,b.entity_id,b.book_code,b.book_name,b.book_type,b.status,
             s.standard_code,s.standard_name,b.presentation_currency,
+            sv.version_label,sv.effective_from AS standard_effective_from,
             (SELECT count(*)::int FROM accounting.accounts a WHERE a.workspace_id=b.workspace_id AND a.book_id=b.id) AS account_count
           FROM accounting.books b JOIN accounting.accounting_standards s ON s.id=b.standard_id
+          LEFT JOIN accounting.standard_versions sv ON sv.id=b.standard_version_id
           WHERE b.workspace_id=${workspaceId}::uuid ORDER BY b.created_at,b.book_code`,
         sql`SELECT p.id,p.book_id,p.period_code,p.period_type,p.date_from,p.date_to,p.status
           FROM accounting.periods p WHERE p.workspace_id=${workspaceId}::uuid
