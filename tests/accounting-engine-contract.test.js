@@ -69,3 +69,11 @@ test('management workbook reconciliation requires an explicit entity alias and s
   assert.match(ui, /Management workbook ↔ bank ledger/);
   assert.match(ui, /RUN RECONCILIATION/);
 });
+
+
+test('historical US GAAP 2025 book version is available', () => {
+  const migration = read('../db/migrations/020_us_gaap_2025_version.sql');
+  assert.match(migration, /US-GAAP-2025/);
+  assert.match(migration, /2025-01-01/);
+  assert.match(migration, /2025-12-31/);
+});
