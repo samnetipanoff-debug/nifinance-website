@@ -1,6 +1,6 @@
 # Universe Accounting Engine — architecture and rollout notes
 
-Status: Accounting foundation migrations 001–007 and ledger/reporting smoke tests completed on an isolated Neon child branch. Production has not been changed.
+Status: Accounting foundation migrations 001–011 and ledger/reporting smoke tests completed on an isolated Neon child branch. Production has not been changed.
 
 ## 1. Repository and runtime
 
@@ -179,16 +179,18 @@ Implemented database layers:
 - 005: economic events, source-document links, book-specific posting rules and an unlinked Data Center source view.
 - 006: one bank movement may be allocated across multiple economic events; an event may have multiple journal entries in one book.
 - 007: safe parsing of source dates without changing source text.
+- 008–009: statement mapping validation and recursive subtotal rollups.
+- 010–011: explicit legal-entity source aliases and overlap guards; source records cannot be assigned to two entities by ambiguous aliases.
 
-The authenticated server endpoint `api/accounting.js` now exposes setup, account listing, event creation/approval, draft journal creation, posting, reversal, Trial Balance, General Ledger, statement output and mapping-gap actions. It remains isolated on the feature branch pending CI and review.
+The authenticated server endpoint `api/accounting.js` now exposes legal-entity/book/period/account setup, source alias review, paginated unlinked-source review, event creation/approval, draft journal creation, posting, reversal, Trial Balance, General Ledger, statement output and mapping-gap actions. It remains isolated on the feature branch pending CI and review.
 
 ### Source-data findings from the validation clone
 
 For workspace `bc0a5f3b-617b-4e7e-a0d9-ff921c89b9cf`:
 - 11,886 Data Center transactions remain untouched and unlinked to economic events.
 - Safe date parsing recognizes all 11,886 dates, spanning 2022-01-13 through 2026-10-20. The source values are preserved as received; the view exposes a parsed date separately.
-- 36 transactions have no currency and no organization value. These must remain unresolved until source evidence is available; do not infer either value.
-- No economic events, journal entries from operational transactions, statement templates or approved statement mappings have been generated from source data.
+- 36 transactions have no currency and no organization value. These must remain unresolved until source evidence is available; do not infer either value. The remaining 11,850 rows have RUB as source currency and two explicit organization values: ООО «АЛЕКСАНДРА» (11,592 rows) and ИП Москалёва А. А. (258 rows). The aliases were exercised with temporary test entities and removed after the test; no actual entity was auto-created.
+- No economic events or journal entries from operational transactions have been generated from source data. No production entity aliases, statement templates or approved statement mappings have been created.
 - The only journal entries on the validation clone are synthetic smoke-test records used to test posting and reversal. They are not production records and must not be migrated.
 
 ### Smoke tests completed
@@ -201,7 +203,9 @@ For workspace `bc0a5f3b-617b-4e7e-a0d9-ff921c89b9cf`:
 - Overlapping periods are rejected.
 - Trial Balance shows equal debit and credit movements and zero closing balance after reversal.
 - General Ledger returns chronological entries and running balance.
-- All migration versions 001–007 are present on the validation clone.
+- Statement subtotal rollup test returns the expected amount from a mapped revenue account.
+- Temporary entity aliases map all 11,850 named-organization rows to the two correct test entities; the 36 rows without organization remain unmatched. Test entities, aliases and temporary event links were removed after the test.
+- All migration versions 001–011 are present on the validation clone.
 
 ### Remaining work before usable IFRS / US GAAP / РСБУ statements
 
