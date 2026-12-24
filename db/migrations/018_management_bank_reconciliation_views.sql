@@ -136,7 +136,7 @@ WITH workbooks AS (
 ), latest AS (
   SELECT DISTINCT ON (workspace_id,workbook_key) workspace_id,workbook_key,file_name,cell_index,balance_date
   FROM date_columns ORDER BY workspace_id,workbook_key,balance_date DESC
-), values AS (
+), balance_values AS (
   SELECT l.workspace_id,l.workbook_key,l.file_name,l.balance_date,
     max(accounting.try_parse_numeric(r->'cells'->>l.cell_index)) FILTER (WHERE btrim(r->'cells'->>0)='Итого актив') AS total_assets,
     max(accounting.try_parse_numeric(r->'cells'->>l.cell_index)) FILTER (WHERE btrim(r->'cells'->>0)='Итого пассив') AS total_liabilities_equity,
@@ -151,7 +151,7 @@ SELECT workspace_id,workbook_key,file_name,balance_date,total_assets,total_liabi
   COALESCE(source_balance_check,total_assets-total_liabilities_equity) AS source_balance_check,
   (total_assets-total_liabilities_equity) AS calculated_balance_difference,
   cash_and_cash_equivalents
-FROM values;
+FROM balance_values;
 
 INSERT INTO accounting.schema_migrations(version,description)
 VALUES ('018','Read-only management workbook and bank statement reconciliation views')
