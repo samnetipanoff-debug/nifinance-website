@@ -158,29 +158,3 @@ VALUES ('018','Read-only management workbook and bank statement reconciliation v
 ON CONFLICT (version) DO NOTHING;
 
 COMMIT;
-
-), latest AS (
-  SELECT DISTINCT ON (workspace_id,workbook_key) workspace_id,workbook_key,file_name,cell_index,balance_date
-  FROM date_columns ORDER BY workspace_id,workbook_key,balance_date DESC
-), values AS (
-  SELECT l.workspace_id,l.workbook_key,l.file_name,l.balance_date,
-    max(accounting.try_parse_numeric(r->'cells'->>l.cell_index)) FILTER (WHERE btrim(r->'cells'->>0)='Итого актив') AS total_assets,
-    max(accounting.try_parse_numeric(r->'cells'->>l.cell_index)) FILTER (WHERE btrim(r->'cells'->>0)='Итого пассив') AS total_liabilities_equity,
-    max(accounting.try_parse_numeric(r->'cells'->>l.cell_index)) FILTER (WHERE btrim(r->'cells'->>0)='Проверочная строка') AS source_balance_check,
-    max(accounting.try_parse_numeric(r->'cells'->>l.cell_index)) FILTER (WHERE btrim(r->'cells'->>0)='Денежные средства') AS cash_and_cash_equivalents
-  FROM latest l
-  JOIN workbooks w ON w.workspace_id=l.workspace_id AND w.workbook_key=l.workbook_key
-  CROSS JOIN LATERAL jsonb_array_elements(w.balance_rows) r
-  GROUP BY l.workspace_id,l.workbook_key,l.file_name,l.balance_date
-)
-SELECT workspace_id,workbook_key,file_name,balance_date,total_assets,total_liabilities_equity,
-  COALESCE(source_balance_check,total_assets-total_liabilities_equity) AS source_balance_check,
-  (total_assets-total_liabilities_equity) AS calculated_balance_difference,
-  cash_and_cash_equivalents
-FROM values;
-
-INSERT INTO accounting.schema_migrations(version,description)
-VALUES ('018','Read-only management workbook and bank statement reconciliation views')
-ON CONFLICT (version) DO NOTHING;
-
-COMMIT;
