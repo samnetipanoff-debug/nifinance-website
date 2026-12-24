@@ -1,6 +1,6 @@
 # Universe Accounting Engine — architecture and rollout notes
 
-Status: Accounting foundation migrations 001–011 and ledger/reporting smoke tests completed on an isolated Neon child branch. Production has not been changed.
+Status: Accounting engine migrations 001–017, chart-template application, statement formula engine and cash-flow prototype tested on an isolated Neon child branch. Production has not been changed.
 
 ## 1. Repository and runtime
 
@@ -72,15 +72,7 @@ Target flow:
 
 `Data Center source -> source link -> journal entry / journal lines -> trial balance -> financial statements`
 
-The first release creates the foundation only. It does not yet:
-- create legal entities from organization names;
-- generate chart-of-account rows;
-- create posting rules;
-- post transactions;
-- calculate Trial Balance or statements;
-- enable IFRS / US GAAP reporting;
-- consolidate entities;
-- switch Core Reports.
+The current release adds versioned starter charts and standard-specific statement templates. It can create entities/books/periods, apply a starter chart, generate approved presentation mappings, and calculate Trial Balance, General Ledger, P&L, Balance Sheet and a cash-flow allocation prototype from posted journal entries. It still does not automatically recognize source transactions, create accounting policies or assert compliance with any standard. Consolidation and Core Reports cutover remain out of scope.
 
 ## 5. Migration 001
 
@@ -219,3 +211,40 @@ For workspace `bc0a5f3b-617b-4e7e-a0d9-ff921c89b9cf`:
 8. Run old and new reports in parallel before any production cutover.
 
 The production Core Reports, Data Center import flow and existing reporting endpoints remain unchanged until a separate, reviewed release.
+
+
+## 7. Starter charts and statement templates (migrations 012–017)
+
+- IFRS starter chart: 34 accounts. Internal chart only; IFRS does not prescribe a universal chart of accounts.
+- US GAAP starter chart: 33 accounts. Internal chart only; not an FASB-prescribed chart.
+- RASBU starter chart: 49 accounts including selected 90/91 subaccounts. This is a starter subset based on the 94н account structure, not a complete approved working chart. The official text and current amendments must be verified before statutory deployment.
+- Applying a chart is non-destructive: the function refuses to overwrite a book that already contains accounts. It creates approved account-to-statement mappings only for mapped lines.
+- IFRS templates are date-versioned: IAS 1 presentation through 2026 and IFRS 18 presentation from 2027. IFRS 18 is effective for annual periods beginning on/after 1 January 2027; earlier application is permitted.
+- P&L and Balance Sheet templates are active for all three standards. Cash-flow templates use a separate function and are active as a prototype. Changes-in-equity templates remain draft.
+- Formula lines are evaluated recursively from statement line references; circular formulas are rejected.
+- reporting.cash_flow_statement identifies cash accounts through the chart template tag, calculates opening/closing cash and period change, and allocates net cash movements to operating/investing/financing counterpart-account classes. Any residual is shown as unclassified. This is an initial allocation engine, not a complete IAS 7 / ASC 230 / РСБУ cash-flow statement implementation.
+
+## 8. Application surface
+
+The new Accounting tab is separate from the existing management reports. It uses api/accounting.js to:
+- create legal entities and standard-specific books;
+- assign the standard version based on the book effective date;
+- create accounting periods;
+- apply a versioned starter chart;
+- list statement templates;
+- generate SQL Trial Balance, P&L, Balance Sheet and cash-flow prototype reports.
+
+Opening the Accounting tab does not load the full Data Center transaction ledger. Existing Overview, Review, Reports, Counterparties, Categories, Treasury, Rules and Data Controls paths are preserved.
+
+## 9. Validation
+
+All migrations through 017 are applied on isolated Neon branch accounting-validation-20261224 only.
+- Applied IFRS, US GAAP and RASBU starter charts to temporary test books.
+- Confirmed chart sizes: IFRS 34, US GAAP 33, RASBU 49 accounts.
+- Confirmed approved mappings were generated and standard/template mismatch protection remains active.
+- Posted balanced synthetic entries in all three books: debit/credit totals balance.
+- P&L assertions passed in all three books: revenue 100, cost of sales 30, operating expense 20, gross profit 70, net profit 50.
+- Balance Sheet total assets formula returned 50 in all three test books.
+- Cash-flow prototype returned operating cash flow 50 and reconciliation difference 0 in all three test books.
+- These test entries and temporary entities are synthetic and must not be copied into production.
+- Production Neon branch and current Core reports have not been modified.
