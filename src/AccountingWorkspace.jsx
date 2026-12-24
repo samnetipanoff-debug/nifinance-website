@@ -9,6 +9,9 @@ const initialPeriod=()=>({from:isoToday().slice(0,4)+'-01-01',to:isoToday().slic
 export default function AccountingWorkspace({credentials}){
  const [entities,setEntities]=useState([]),[books,setBooks]=useState([]),[periods,setPeriods]=useState([]);
  const [charts,setCharts]=useState([]),[templates,setTemplates]=useState([]);
+ const [workbooks,setWorkbooks]=useState([]),[sourceOrganizations,setSourceOrganizations]=useState([]),[sourceAliases,setSourceAliases]=useState([]);
+ const [selectedWorkbook,setSelectedWorkbook]=useState(''),[selectedSourceOrganization,setSelectedSourceOrganization]=useState(''),[selectedAliasId,setSelectedAliasId]=useState('');
+ const [reconciliation,setReconciliation]=useState(null);
  const [selectedEntity,setSelectedEntity]=useState(''),[selectedBook,setSelectedBook]=useState('');
  const [selectedChart,setSelectedChart]=useState(''),[selectedTemplate,setSelectedTemplate]=useState('');
  const [dateRange,setDateRange]=useState(initialPeriod),[report,setReport]=useState(null),[trialBalance,setTrialBalance]=useState(null);
@@ -26,9 +29,15 @@ export default function AccountingWorkspace({credentials}){
  },[credentials]);
 
  const refresh=useCallback(async()=>{
-  const [workspace,setup]=await Promise.all([request({action:'list-books'}),request({action:'list-chart-templates'})]);
+  const [workspace,setup,workbookData,organizationData,aliasData]=await Promise.all([
+   request({action:'list-books'}),request({action:'list-chart-templates'}),request({action:'list-management-workbooks'}),
+   request({action:'list-source-organizations'}),request({action:'list-source-aliases'})
+  ]);
   setEntities(workspace.entities||[]);setBooks(workspace.books||[]);setPeriods(workspace.periods||[]);
   setCharts(setup.charts||[]);setTemplates(setup.statements||[]);
+  setWorkbooks(workbookData.workbooks||[]);setSourceOrganizations(organizationData.organizations||[]);setSourceAliases(aliasData.aliases||[]);
+  setSelectedWorkbook(current=>current||workbookData.workbooks?.[0]?.workbook_key||'');
+  setSelectedSourceOrganization(current=>current||organizationData.organizations?.[0]?.normalized_value||'');
   setSelectedEntity(current=>current||workspace.entities?.[0]?.id||'');
   setSelectedBook(current=>current||workspace.books?.[0]?.id||'');
  },[request]);
@@ -36,10 +45,16 @@ export default function AccountingWorkspace({credentials}){
  useEffect(()=>{let live=true;setLoading(true);setError('');refresh().catch(e=>live&&setError(e.message)).finally(()=>live&&setLoading(false));return()=>{live=false}},[refresh]);
 
  const activeBook=books.find(b=>b.id===selectedBook);
+ const selectedWorkbookRecord=workbooks.find(w=>w.workbook_key===selectedWorkbook);
+ const selectedOrganization=sourceOrganizations.find(o=>o.normalized_value===selectedSourceOrganization);
+ const selectedAlias=sourceAliases.find(a=>a.id===selectedAliasId)||sourceAliases.find(a=>a.entity_id===selectedEntity&&a.source_system==='data_center'&&a.normalized_value===selectedSourceOrganization);
+ const workbookLink=selectedWorkbookRecord?.link_id?selectedWorkbookRecord:null;
  const applicableCharts=useMemo(()=>charts.filter(c=>c.standard_code===activeBook?.standard_code),[charts,activeBook]);
  const applicableTemplates=useMemo(()=>templates.filter(t=>t.standard_code===activeBook?.standard_code&&t.status==='active'),[templates,activeBook]);
  useEffect(()=>{setSelectedChart(applicableCharts[0]?.id||'')},[activeBook?.standard_code,charts]);
  useEffect(()=>{setSelectedTemplate(applicableTemplates.find(t=>t.statement_code==='income_statement')?.id||applicableTemplates[0]?.id||'')},[activeBook?.standard_code,templates]);
+ useEffect(()=>{const alias=sourceAliases.find(a=>a.entity_id===selectedEntity&&a.source_system==='data_center'&&a.normalized_value===selectedSourceOrganization);setSelectedAliasId(alias?.id||'')},[selectedEntity,selectedSourceOrganization,sourceAliases]);
+ useEffect(()=>{if(selectedWorkbookRecord?.entity_id){setSelectedEntity(selectedWorkbookRecord.entity_id);setSelectedAliasId(selectedWorkbookRecord.source_alias_id||'')}},[selectedWorkbookRecord?.entity_id,selectedWorkbookRecord?.source_alias_id]);
 
  const run=async(fn,success)=>{
   setBusy(true);setError('');setNotice('');
@@ -68,6 +83,29 @@ export default function AccountingWorkspace({credentials}){
   setNotice('Chart applied: '+result.accountCount+' accounts, '+result.approvedMappingCount+' approved statement mappings.');
  },'Chart template applied.');
 
+ const createSourceAlias=()=>run(async()=>{
+  if(!selectedEntity||!selectedOrganization)throw new Error('Select a legal entity and source organization.');
+  const result=await request({action:'create-source-alias',entityId:selectedEntity,sourceSystem:'data_center',sourceValue:selectedOrganization.source_value,actor:'workspace-user',metadata:{workbookKey:selectedWorkbook}});
+  setSelectedAliasId(result.alias.id);
+ },'Source organization alias created as draft.');
+ const approveSourceAlias=()=>run(async()=>{
+  if(!selectedAlias?.id)throw new Error('Create or select a source alias first.');
+  await request({action:'approve-source-alias',aliasId:selectedAlias.id,actor:'workspace-user'});
+ },'Source organization alias approved.');
+ const createWorkbookLink=()=>run(async()=>{
+  if(!selectedWorkbook||!selectedEntity||!selectedAlias?.id||selectedAlias.status!=='approved')throw new Error('Approve the exact source organization alias before linking the workbook.');
+  await request({action:'create-management-workbook-link',workbookKey:selectedWorkbook,entityId:selectedEntity,sourceAliasId:selectedAlias.id,actor:'workspace-user',sourceNote:'Explicitly reviewed workbook-to-entity source link.'});
+ },'Workbook link created as draft.');
+ const approveWorkbookLink=()=>run(async()=>{
+  if(!workbookLink?.link_id)throw new Error('Create a workbook link first.');
+  await request({action:'approve-management-workbook-link',linkId:workbookLink.link_id,actor:'workspace-user'});
+ },'Workbook-to-entity link approved.');
+ const loadReconciliation=async()=>{
+  setBusy(true);setError('');setNotice('');
+  try{const result=await request({action:'management-reconciliation',workbookKey:selectedWorkbook});setReconciliation(result);}
+  catch(e){setError(e.message)}finally{setBusy(false)}
+ };
+
  const runStatement=async()=>{
   setBusy(true);setError('');setNotice('');setTrialBalance(null);
   try{
@@ -89,6 +127,34 @@ export default function AccountingWorkspace({credentials}){
  return <section className="acct-workspace">
   <div className="acct-intro"><div><small>ACCOUNTING ENGINE / MULTI-STANDARD</small><h2>Statutory accounting books</h2><p>Separate ledgers for IFRS, US GAAP and РСБУ. Templates are starting points; recognition policies and disclosures still require review.</p></div><span className="acct-tag">POSTGRESQL</span></div>
   {error&&<div className="core-alert">{error}</div>}{notice&&<div className="core-notice">{notice}</div>}
+  <article className="core-panel acct-reconciliation">
+   <div className="core-panel-head"><div><small>DATA RECONCILIATION / SOURCE LINKING</small><h2>Management workbook ↔ bank ledger</h2><p>Explicitly link a management workbook to one legal entity and one approved source-organization alias. The reconciliation is read-only.</p></div><span className="acct-tag">{workbooks.length} WORKBOOKS</span></div>
+   <div className="acct-report-controls">
+    <label className="acct-field">Management workbook<select value={selectedWorkbook} onChange={e=>{setSelectedWorkbook(e.target.value);setReconciliation(null)}}><option value="">Select workbook…</option>{workbooks.map(w=><option key={w.workbook_key} value={w.workbook_key}>{w.file_name} · {w.link_status||'not linked'}</option>)}</select></label>
+    <label className="acct-field">Legal entity<select value={selectedEntity} onChange={e=>{setSelectedEntity(e.target.value);setSelectedAliasId('')}}><option value="">Select entity…</option>{entities.map(e=><option key={e.id} value={e.id}>{e.legal_name}</option>)}</select></label>
+    <label className="acct-field">Source organization in Data Center<select value={selectedSourceOrganization} onChange={e=>{setSelectedSourceOrganization(e.target.value);setSelectedAliasId('')}}><option value="">Select source…</option>{sourceOrganizations.map(o=><option key={o.normalized_value} value={o.normalized_value}>{o.source_value} · {o.transaction_count.toLocaleString()} rows</option>)}</select></label>
+    <label className="acct-field">Selected alias<input readOnly value={selectedAlias?selectedAlias.status+' · '+selectedAlias.source_value:'No alias for this entity/source pair'}/></label>
+   </div>
+   <div className="acct-actions">
+    <button className="acct-secondary" disabled={busy||!selectedEntity||!selectedOrganization||!!selectedAlias} onClick={createSourceAlias}>1. CREATE SOURCE ALIAS</button>
+    <button className="acct-secondary" disabled={busy||!selectedAlias||selectedAlias.status!=='draft'} onClick={approveSourceAlias}>2. APPROVE ALIAS</button>
+    <button className="acct-secondary" disabled={busy||!selectedAlias||selectedAlias.status!=='approved'||!!workbookLink} onClick={createWorkbookLink}>3. CREATE WORKBOOK LINK</button>
+    <button className="acct-secondary" disabled={busy||!workbookLink||workbookLink.link_status!=='draft'} onClick={approveWorkbookLink}>4. APPROVE LINK</button>
+    <button className="acct-primary" disabled={busy||!workbookLink||workbookLink.link_status!=='approved'} onClick={loadReconciliation}>RUN RECONCILIATION</button>
+   </div>
+   {selectedWorkbookRecord?.link_status&&<p className="acct-hint">Workbook link: <b>{selectedWorkbookRecord.link_status}</b> · {selectedWorkbookRecord.entity_name||'—'} · exact source alias {selectedWorkbookRecord.source_alias_id?'selected':'not selected'}.</p>}
+   {reconciliation&&<div className="acct-results">
+    <h3>Management workbook reconciliation</h3>
+    {reconciliation.balance?.[0]&&<div className="acct-recon-summary">
+     <div><small>BALANCE DATE</small><b>{reconciliation.balance[0].balance_date}</b></div>
+     <div><small>TOTAL ASSETS</small><b>{money(reconciliation.balance[0].total_assets)}</b></div>
+     <div><small>LIABILITIES + EQUITY</small><b>{money(reconciliation.balance[0].total_liabilities_equity)}</b></div>
+     <div><small>UNBALANCED DIFFERENCE</small><b className={Math.abs(Number(reconciliation.balance[0].calculated_balance_difference||0))>0.01?'acct-warning-text':''}>{money(reconciliation.balance[0].calculated_balance_difference)}</b></div>
+    </div>}
+    <div className="core-table-wrap"><table className="core-table acct-recon-table"><thead><tr><th>Period</th><th>Management P&L revenue</th><th>Management CF revenue</th><th>P&L vs CF</th><th>Workbook bank + transit</th><th>Bank receipts</th><th>Difference</th><th>Status</th></tr></thead><tbody>{(reconciliation.monthly||[]).map(row=><tr key={row.period_start}><td>{row.period_start.slice(0,7)}</td><td className="acct-number">{money(row.management_pnl_revenue)}</td><td className="acct-number">{money(row.management_cashflow_revenue)}</td><td className="acct-number">{money(row.pnl_vs_cashflow_variance)}</td><td className="acct-number">{money(row.management_bank_plus_transit)}</td><td className="acct-number">{money(row.bank_sales_receipts)}</td><td className="acct-number">{money(row.bank_vs_management_variance)}</td><td><span className={'acct-status '+(row.bank_reconciliation_status==='within_0_5_percent'?'is-good':row.bank_reconciliation_status==='not_comparable'?'is-muted':'is-warning')}>{row.management_cashflow_status==='cashflow_data_missing'?'CF MISSING':row.bank_reconciliation_status.replaceAll('_',' ')}</span></td></tr>)}</tbody></table></div>
+    <p className="acct-hint">Bank receipts include card settlements and customer payments. Cash collection is shown separately and excluded from sales to avoid double-counting internal movement of cash. Categories in the imported bank ledger are not used as the source of revenue classification.</p>
+   </div>}
+  </article>
   <div className="acct-grid">
    <article className="core-panel"><div className="core-panel-head"><div><small>01 / LEGAL ENTITY</small><h2>Legal entities</h2></div></div>
     <label className="acct-field">Existing entity<select value={selectedEntity} onChange={e=>setSelectedEntity(e.target.value)}><option value="">Select entity…</option>{entities.map(e=><option key={e.id} value={e.id}>{e.legal_name} · {e.functional_currency}</option>)}</select></label>
