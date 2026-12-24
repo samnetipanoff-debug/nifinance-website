@@ -162,6 +162,12 @@ SELECT id,'IFRS18-2027',DATE '2027-01-01',
   'IFRS 18 applies for annual periods beginning on or after 1 January 2027; early application permitted.'
 FROM accounting.accounting_standards WHERE standard_code='IFRS'
 ON CONFLICT DO NOTHING;
+INSERT INTO accounting.standard_versions(standard_id,version_label,effective_from,effective_to,source_url,notes)
+SELECT id,'US-GAAP-2025',DATE '2025-01-01',DATE '2025-12-31',
+  'https://fasb.org/standards',
+  'Internal period marker for 2025 reporting. FASB ASC remains authoritative; this is not a complete Codification snapshot.'
+FROM accounting.accounting_standards WHERE standard_code='US_GAAP'
+ON CONFLICT DO NOTHING;
 INSERT INTO accounting.standard_versions(standard_id,version_label,effective_from,source_url,notes)
 SELECT id,'US-GAAP-2026',DATE '2026-01-01',
   'https://fasb.org/standards',
@@ -181,7 +187,7 @@ SELECT s.id,x.code,x.name,x.version,x.source,x.effective::date,'active',x.meta::
 FROM accounting.accounting_standards s
 JOIN (VALUES
  ('IFRS','IFRS_BASE','IFRS general-purpose starter chart','v1','https://www.ifrs.org/issued-standards/','2020-01-01','{"nature":"internal_starter_chart","not_prescribed_by_ifrs":true}'),
- ('US_GAAP','USGAAP_BASE','US GAAP general-purpose starter chart','v1','https://fasb.org/standards','2026-01-01','{"nature":"internal_starter_chart","not_prescribed_by_fasb":true}'),
+ ('US_GAAP','USGAAP_BASE','US GAAP general-purpose starter chart','v1','https://fasb.org/standards','2025-01-01','{"nature":"internal_starter_chart","not_prescribed_by_fasb":true}'),
  ('RASBU','RASBU_94N','РСБУ — рабочий стартовый план счетов','94н subset v1','https://www.consultant.ru/document/cons_doc_LAW_29165/','2011-01-01','{"nature":"starter_subset","official_source_verification_required":true}')
 ) AS x(standard_code,code,name,version,source,effective,meta) ON s.standard_code=x.standard_code
 ON CONFLICT (standard_id,template_code,version_label) DO NOTHING;
