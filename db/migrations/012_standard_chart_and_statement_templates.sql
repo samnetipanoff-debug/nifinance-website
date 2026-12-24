@@ -192,9 +192,9 @@ INSERT INTO reporting.chart_template_accounts(
  balance_sheet_line_code,income_statement_line_code,cash_flow_line_code
 )
 SELECT ct.id,v.account_code,v.account_name,v.account_type,v.normal_balance,v.is_postable,v.cash_flow_class,
-       v.bs_line,v.pl_line,v.cf_line
+       v.bs_line,v.pl_line,NULL::text
 FROM (VALUES
-('IFRS','1000','Cash and cash equivalents','asset','debit',true,'operating','BS_CASH','CF_CASH'),
+('IFRS','1000','Cash and cash equivalents','asset','debit',true,'operating','BS_CASH',NULL),
 ('IFRS','1100','Trade receivables','asset','debit',true,'operating','BS_RECEIVABLES',NULL),
 ('IFRS','1200','Contract assets','asset','debit',true,'operating','BS_CONTRACT_ASSETS',NULL),
 ('IFRS','1300','Inventories','asset','debit',true,'operating','BS_INVENTORY',NULL),
@@ -228,7 +228,7 @@ FROM (VALUES
 ('IFRS','5600','Impairment and provisions','expense','debit',true,'operating',NULL,'PL_IMPAIRMENT'),
 ('IFRS','5700','Finance costs','expense','debit',true,'financing',NULL,'PL_FINANCE'),
 ('IFRS','5800','Income tax expense','expense','debit',true,'operating',NULL,'PL_TAX'),
-('US_GAAP','1000','Cash and cash equivalents','asset','debit',true,'operating','BS_CASH','CF_CASH'),
+('US_GAAP','1000','Cash and cash equivalents','asset','debit',true,'operating','BS_CASH',NULL),
 ('US_GAAP','1100','Accounts receivable, net','asset','debit',true,'operating','BS_RECEIVABLES',NULL),
 ('US_GAAP','1200','Inventory','asset','debit',true,'operating','BS_INVENTORY',NULL),
 ('US_GAAP','1300','Prepaid expenses and other current assets','asset','debit',true,'operating','BS_OTHER_CURRENT_ASSETS',NULL),
@@ -275,10 +275,10 @@ FROM (VALUES
 ('RASBU','41','Товары','asset','debit',true,'operating','BS_INVENTORY',NULL),
 ('RASBU','43','Готовая продукция','asset','debit',true,'operating','BS_INVENTORY',NULL),
 ('RASBU','44','Расходы на продажу','expense','debit',true,'operating',NULL,'PL_MARKETING'),
-('RASBU','50','Касса','asset','debit',true,'operating','BS_CASH','CF_CASH'),
-('RASBU','51','Расчетные счета','asset','debit',true,'operating','BS_CASH','CF_CASH'),
-('RASBU','52','Валютные счета','asset','debit',true,'operating','BS_CASH','CF_CASH'),
-('RASBU','55','Специальные счета в банках','asset','debit',true,'operating','BS_CASH','CF_CASH'),
+('RASBU','50','Касса','asset','debit',true,'operating','BS_CASH',NULL),
+('RASBU','51','Расчетные счета','asset','debit',true,'operating','BS_CASH',NULL),
+('RASBU','52','Валютные счета','asset','debit',true,'operating','BS_CASH',NULL),
+('RASBU','55','Специальные счета в банках','asset','debit',true,'operating','BS_CASH',NULL),
 ('RASBU','58','Финансовые вложения','asset','debit',true,'investing','BS_OTHER_NCA',NULL),
 ('RASBU','60','Расчеты с поставщиками и подрядчиками','liability','credit',true,'operating','BS_PAYABLES',NULL),
 ('RASBU','62','Расчеты с покупателями и заказчиками','asset','debit',true,'operating','BS_RECEIVABLES',NULL),
@@ -302,7 +302,7 @@ FROM (VALUES
 ('RASBU','97','Расходы будущих периодов','asset','debit',true,'operating','BS_OTHER_CURRENT_ASSETS',NULL),
 ('RASBU','98','Доходы будущих периодов','liability','credit',true,'operating','BS_ACCRUALS',NULL),
 ('RASBU','99','Прибыли и убытки','other_expense','debit',true,'operating',NULL,'PL_TAX')
-) AS v(standard_code,account_code,account_name,account_type,normal_balance,is_postable,cash_flow_class,bs_line,pl_line,cf_line)
+) AS v(standard_code,account_code,account_name,account_type,normal_balance,is_postable,cash_flow_class,bs_line,pl_line)
 JOIN accounting.accounting_standards s ON s.standard_code=v.standard_code
 JOIN reporting.chart_templates ct ON ct.standard_id=s.id
  AND ct.template_code=CASE v.standard_code WHEN 'IFRS' THEN 'IFRS_BASE' WHEN 'US_GAAP' THEN 'USGAAP_BASE' ELSE 'RASBU_94N' END
