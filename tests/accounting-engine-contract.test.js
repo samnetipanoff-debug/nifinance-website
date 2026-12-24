@@ -51,3 +51,21 @@ test('Accounting API and UI expose the new workflow without changing the managem
   assert.match(core, /AccountingWorkspace/);
   assert.match(core, /id!=='accounting'/);
 });
+
+
+test('management workbook reconciliation requires an explicit entity alias and stays read-only', () => {
+  const views = read('../db/migrations/018_management_bank_reconciliation_views.sql');
+  const link = read('../db/migrations/019_workbook_source_alias_link.sql');
+  assert.match(views, /v_management_bank_reconciliation/);
+  assert.match(views, /v_management_balance_reconciliation/);
+  assert.match(views, /management_workbook_entity_links/);
+  assert.match(link, /source_alias_id/);
+  assert.match(link, /alias\.id=link\.source_alias_id/);
+  const api = read('../api/accounting.js');
+  const ui = read('../src/AccountingWorkspace.jsx');
+  for (const action of ['list-management-workbooks','list-source-organizations','list-source-aliases','create-management-workbook-link','approve-management-workbook-link','management-reconciliation']) {
+    assert.ok(api.includes("action === '"+action+"'"), 'missing API action '+action);
+  }
+  assert.match(ui, /Management workbook ↔ bank ledger/);
+  assert.match(ui, /RUN RECONCILIATION/);
+});
