@@ -1,6 +1,6 @@
 # Universe Accounting Engine — architecture and rollout notes
 
-Status: Phase 1 audit complete; migration 001 tested on isolated Neon branches. Production has not been changed.
+Status: Accounting foundation migrations 001–007 and ledger/reporting smoke tests completed on an isolated Neon child branch. Production has not been changed.
 
 ## 1. Repository and runtime
 
@@ -165,3 +165,53 @@ Do not allow the browser to write directly to posted journal tables. Posting mus
 - Do not create large materialized ledgers or fetch all transactions into the browser.
 - Measure query plans and network transfer before adding recurring aggregation jobs.
 - Production rollout requires a separate reviewed migration and explicit cutover step.
+
+
+## 9. Implementation status — 24 December 2026
+
+The accounting foundation is implemented in migrations 001–007 on the feature branch and validated on the isolated Neon child branch `accounting-validation-20261224` (branch ID `br-withered-voice-b5lcqzaq`). Production branch `br-calm-glade-b5ogrff1` has not been migrated or modified.
+
+Implemented database layers:
+- 001: standards, currencies, legal entities, books, periods, accounts, exchange rates, journal entries/lines, source links and audit.
+- 002: double-entry posting validation, immutable posted entries, controlled reversal, non-overlapping periods, dimensions and versioned accounting policies.
+- 003: explicit `RASBU` standard identifier and corrected reversal period selection.
+- 004: SQL Trial Balance, General Ledger, standard-specific statement templates/lines, approved account mappings and mapping-gap view.
+- 005: economic events, source-document links, book-specific posting rules and an unlinked Data Center source view.
+- 006: one bank movement may be allocated across multiple economic events; an event may have multiple journal entries in one book.
+- 007: safe parsing of source dates without changing source text.
+
+The authenticated server endpoint `api/accounting.js` now exposes setup, account listing, event creation/approval, draft journal creation, posting, reversal, Trial Balance, General Ledger, statement output and mapping-gap actions. It remains isolated on the feature branch pending CI and review.
+
+### Source-data findings from the validation clone
+
+For workspace `bc0a5f3b-617b-4e7e-a0d9-ff921c89b9cf`:
+- 11,886 Data Center transactions remain untouched and unlinked to economic events.
+- Safe date parsing recognizes all 11,886 dates, spanning 2022-01-13 through 2026-10-20. The source values are preserved as received; the view exposes a parsed date separately.
+- 36 transactions have no currency and no organization value. These must remain unresolved until source evidence is available; do not infer either value.
+- No economic events, journal entries from operational transactions, statement templates or approved statement mappings have been generated from source data.
+- The only journal entries on the validation clone are synthetic smoke-test records used to test posting and reversal. They are not production records and must not be migrated.
+
+### Smoke tests completed
+
+- Balanced two-line entry posts successfully.
+- Repeated posting is idempotent.
+- Posted journal lines reject modification.
+- Reversal creates equal and opposite lines and marks the original entry reversed.
+- Repeated reversal returns the existing reversal.
+- Overlapping periods are rejected.
+- Trial Balance shows equal debit and credit movements and zero closing balance after reversal.
+- General Ledger returns chronological entries and running balance.
+- All migration versions 001–007 are present on the validation clone.
+
+### Remaining work before usable IFRS / US GAAP / РСБУ statements
+
+1. Complete CI for the API endpoint and migration set.
+2. Build reviewed legal-entity registry from source organization values; the 36 records without organization remain in Review.
+3. Define book-specific chart-of-account templates and effective-dated mappings for IFRS, US GAAP and РСБУ. Do not claim compliance merely because a standard code exists.
+4. Import source transactions into economic events using a review-first classification pipeline. Bank movements are evidence of settlement, not automatic revenue/expense recognition.
+5. Import management workbook facts as a separate management/reference dataset and build reconciliation bridges; do not merge its totals into statutory journals.
+6. Approve event posting rules and generate draft journals per book.
+7. Reconcile Trial Balance, General Ledger, P&L, Balance Sheet, Cash Flow and equity; add standards-specific adjustments and consolidation.
+8. Run old and new reports in parallel before any production cutover.
+
+The production Core Reports, Data Center import flow and existing reporting endpoints remain unchanged until a separate, reviewed release.
