@@ -244,6 +244,70 @@ export default async function handler(req, res) {
       return send(res, 200, { rows, total: Number(count[0]?.total || 0), limit, offset });
     }
 
+    if (action === 'list-chart-templates') {
+      const [charts, statements] = await Promise.all([
+        sql`SELECT ct.id,ct.template_code,ct.template_name,ct.version_label,ct.effective_from,ct.effective_to,
+            ct.status,ct.source_reference,s.standard_code,s.standard_name,
+            count(ta.id)::int AS account_count
+          FROM reporting.chart_templates ct
+          JOIN accounting.accounting_standards s ON s.id=ct.standard_id
+          LEFT JOIN reporting.chart_template_accounts ta ON ta.chart_template_id=ct.id
+          WHERE ct.status='active'
+          GROUP BY ct.id,s.standard_code,s.standard_name
+          ORDER BY s.standard_code,ct.effective_from DESC`,
+        sql`SELECT st.id,st.standard_id,s.standard_code,st.statement_code,st.template_code,
+            st.template_name,st.version_label,st.effective_from,st.effective_to,st.status,
+            count(sl.id)::int AS line_count
+          FROM reporting.statement_templates st
+          JOIN accounting.accounting_standards s ON s.id=st.standard_id
+          LEFT JOIN reporting.statement_lines sl ON sl.template_id=st.id
+          WHERE st.status IN ('active','draft')
+          GROUP BY st.id,s.standard_code
+          ORDER BY s.standard_code,st.statement_code,st.effective_from DESC NULLS LAST`
+      ]);
+      return send(res, 200, { charts, statements });
+    }
+
+    if (action === 'apply-chart-template') {
+      if (!validUuid(body.bookId) || !validUuid(body.chartTemplateId) || !validDate(body.effectiveDate)) {
+        return send(res, 400, { error: 'Valid bookId, chartTemplateId and effectiveDate are required' });
+      }
+      const result = await sql`SELECT reporting.apply_chart_template(
+        ${workspaceId}::uuid,${body.bookId}::uuid,${body.chartTemplateId}::uuid,
+        ${body.effectiveDate}::date,${cleanText(body.actor,120) || 'workspace-user'}
+      ) AS account_count`;
+      const mappings = await sql`SELECT count(*)::int AS mapping_count
+        FROM reporting.account_mappings WHERE workspace_id=${workspaceId}::uuid
+          AND book_id=${body.bookId}::uuid AND status='approved'`;
+      return send(res, 200, { accountCount: Number(result[0]?.account_count || 0), approvedMappingCount: Number(mappings[0]?.mapping_count || 0) });
+    }
+
+    if (action === 'list-statement-templates') {
+      if (!validUuid(body.bookId)) return send(res, 400, { error: 'Valid bookId is required' });
+      const rows = await sql`SELECT st.id,st.statement_code,st.template_code,st.template_name,
+          st.version_label,st.effective_from,st.effective_to,st.status,
+          count(sl.id)::int AS line_count
+        FROM accounting.books b
+        JOIN reporting.statement_templates st ON st.standard_id=b.standard_id
+        LEFT JOIN reporting.statement_lines sl ON sl.template_id=st.id
+        WHERE b.workspace_id=${workspaceId}::uuid AND b.id=${body.bookId}::uuid
+          AND st.status IN ('active','draft')
+        GROUP BY st.id
+        ORDER BY st.statement_code,st.effective_from DESC NULLS LAST`;
+      return send(res, 200, { templates: rows });
+    }
+
+    if (action === 'cash-flow-statement') {
+      if (!validUuid(body.bookId) || !validUuid(body.templateId) || !validDate(body.dateFrom) || !validDate(body.dateTo) || body.dateFrom > body.dateTo) {
+        return send(res, 400, { error: 'Valid bookId, templateId, dateFrom and dateTo are required' });
+      }
+      const rows = await sql`SELECT * FROM reporting.cash_flow_statement(
+        ${workspaceId}::uuid,${body.bookId}::uuid,${body.templateId}::uuid,
+        ${body.dateFrom}::date,${body.dateTo}::date
+      )`;
+      return send(res, 200, { rows, count: rows.length });
+    }
+
     if (action === 'list-accounts') {
       if (!validUuid(body.bookId)) return send(res, 400, { error: 'Valid bookId is required' });
       const rows = await sql`SELECT id,account_code,account_name,account_type,normal_balance,is_postable,is_active,
