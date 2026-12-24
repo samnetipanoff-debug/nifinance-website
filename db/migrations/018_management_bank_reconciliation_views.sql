@@ -132,7 +132,7 @@ WITH workbooks AS (
   FROM header h
   CROSS JOIN LATERAL jsonb_array_elements(h.header_cells) WITH ORDINALITY v(value,ordinality)
   WHERE v.ordinality>1 AND jsonb_typeof(v.value)='string'
-    AND left(v.value #>> '{}',4) ~ '^[0-9]{4}
+    AND left(v.value #>> '{}',4) BETWEEN '1900' AND '2100'
 ), latest AS (
   SELECT DISTINCT ON (workspace_id,workbook_key) workspace_id,workbook_key,file_name,cell_index,balance_date
   FROM date_columns ORDER BY workspace_id,workbook_key,balance_date DESC
