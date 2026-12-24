@@ -149,7 +149,7 @@ BEGIN
     WHERE c.cash_delta<>0
   )
   SELECT
-    COALESCE(sum(amount) FILTER(WHERE cash_flow_class='operating'),0),
+    COALESCE(sum(allocated.amount) FILTER(WHERE cash_flow_class='operating'),0),
     COALESCE(sum(amount) FILTER(WHERE cash_flow_class='investing'),0),
     COALESCE(sum(amount) FILTER(WHERE cash_flow_class='financing'),0)
   INTO v_operating,v_investing,v_financing
