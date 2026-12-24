@@ -312,6 +312,77 @@ export default async function handler(req, res) {
       return send(res, 200, { rows, count: rows.length });
     }
 
+    if (action === 'list-management-workbooks') {
+      const rows = await sql`SELECT w.workbook_key,w.file_name,w.imported_at,
+          l.id AS link_id,l.entity_id,e.legal_name AS entity_name,l.status AS link_status,l.source_note
+        FROM public.core_management_workbooks w
+        LEFT JOIN accounting.management_workbook_entity_links l
+          ON l.workspace_id=w.workspace_id AND l.workbook_key=w.workbook_key
+        LEFT JOIN accounting.entities e ON e.workspace_id=l.workspace_id AND e.id=l.entity_id
+        WHERE w.workspace_id=${workspaceId}::uuid
+        ORDER BY w.imported_at DESC`;
+      return send(res, 200, { workbooks: rows });
+    }
+
+    if (action === 'create-management-workbook-link') {
+      const workbookKey = cleanText(body.workbookKey,120);
+      if (!workbookKey || !validUuid(body.entityId)) return send(res, 400, { error: 'workbookKey and valid entityId are required' });
+      const exists = await sql`SELECT 1 FROM public.core_management_workbooks
+        WHERE workspace_id=${workspaceId}::uuid AND workbook_key=${workbookKey} LIMIT 1`;
+      if (!exists[0]) return send(res, 404, { error: 'Management workbook was not found' });
+      const alias = await sql`SELECT id FROM accounting.entity_source_aliases
+        WHERE workspace_id=${workspaceId}::uuid AND entity_id=${body.entityId}::uuid
+          AND source_system='data_center' AND status='approved' LIMIT 1`;
+      if (!alias[0]) return send(res, 409, { error: 'Approve a Data Center organization alias for this entity before linking the workbook' });
+      const rows = await sql`INSERT INTO accounting.management_workbook_entity_links(
+          workspace_id,workbook_key,entity_id,status,source_note,created_by
+        )
+        SELECT ${workspaceId}::uuid,${workbookKey},e.id,'draft',${cleanText(body.sourceNote,1000) || null},${cleanText(body.actor,120) || null}
+        FROM accounting.entities e
+        WHERE e.workspace_id=${workspaceId}::uuid AND e.id=${body.entityId}::uuid
+        RETURNING id,workbook_key,entity_id,status`;
+      if (!rows[0]) return send(res, 409, { error: 'Workbook link already exists or entity was not found' });
+      return send(res, 201, { link: rows[0] });
+    }
+
+    if (action === 'approve-management-workbook-link') {
+      if (!validUuid(body.linkId)) return send(res, 400, { error: 'Valid linkId is required' });
+      const rows = await sql`
+        WITH changed AS (
+          UPDATE accounting.management_workbook_entity_links l
+          SET status='approved',approved_at=now(),approved_by=${cleanText(body.actor,120) || null}
+          WHERE l.workspace_id=${workspaceId}::uuid AND l.id=${body.linkId}::uuid AND l.status='draft'
+            AND EXISTS (
+              SELECT 1 FROM accounting.entity_source_aliases a
+              WHERE a.workspace_id=l.workspace_id AND a.entity_id=l.entity_id
+                AND a.source_system='data_center' AND a.status='approved'
+            )
+          RETURNING id,workbook_key,entity_id,status
+        ), audit AS (
+          INSERT INTO accounting.audit_events(workspace_id,entity_type,entity_id,action,actor_id,after_data)
+          SELECT ${workspaceId}::uuid,'management_workbook_link',id,'approved',${cleanText(body.actor,120) || null},
+            jsonb_build_object('workbook_key',workbook_key,'entity_id',entity_id)
+          FROM changed RETURNING id
+        )
+        SELECT * FROM changed
+      `;
+      if (!rows[0]) return send(res, 409, { error: 'Workbook link was not found, is not draft, or lacks an approved source alias' });
+      return send(res, 200, { link: rows[0] });
+    }
+
+    if (action === 'management-reconciliation') {
+      const workbookKey = cleanText(body.workbookKey,120);
+      const [monthly,balance] = await Promise.all([
+        sql`SELECT * FROM accounting.v_management_bank_reconciliation
+          WHERE workspace_id=${workspaceId}::uuid AND (${workbookKey}='' OR workbook_key=${workbookKey})
+          ORDER BY workbook_key,period_start`,
+        sql`SELECT * FROM accounting.v_management_balance_reconciliation
+          WHERE workspace_id=${workspaceId}::uuid AND (${workbookKey}='' OR workbook_key=${workbookKey})
+          ORDER BY workbook_key`
+      ]);
+      return send(res, 200, { monthly, balance });
+    }
+
     if (action === 'list-accounts') {
       if (!validUuid(body.bookId)) return send(res, 400, { error: 'Valid bookId is required' });
       const rows = await sql`SELECT id,account_code,account_name,account_type,normal_balance,is_postable,is_active,
