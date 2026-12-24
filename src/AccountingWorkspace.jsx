@@ -16,7 +16,7 @@ export default function AccountingWorkspace({credentials}){
  const [selectedChart,setSelectedChart]=useState(''),[selectedTemplate,setSelectedTemplate]=useState('');
  const [dateRange,setDateRange]=useState(initialPeriod),[report,setReport]=useState(null),[trialBalance,setTrialBalance]=useState(null);
  const [entityForm,setEntityForm]=useState({entityKey:'',legalName:'',functionalCurrency:'RUB',countryCode:''});
- const [bookForm,setBookForm]=useState({standardCode:'IFRS',bookCode:'IFRS_MAIN',bookName:'IFRS statutory book',presentationCurrency:'RUB'});
+ const [bookForm,setBookForm]=useState({standardCode:'IFRS',bookCode:'IFRS_MAIN',bookName:'IFRS statutory book',presentationCurrency:'RUB',effectiveDate:isoToday()});
  const [periodForm,setPeriodForm]=useState({periodCode:new Date().getFullYear().toString(),periodType:'year',...initialPeriod()});
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
 
@@ -70,7 +70,7 @@ export default function AccountingWorkspace({credentials}){
  },'Legal entity created.');
  const createBook=()=>run(async()=>{
   if(!selectedEntity)throw new Error('Create or select a legal entity first.');
-  const result=await request({action:'create-book',entityId:selectedEntity,effectiveDate:dateRange.from,...bookForm});
+  const result=await request({action:'create-book',entityId:selectedEntity,...bookForm});
   setSelectedBook(result.book.id);
  },'Accounting book created.');
  const createPeriod=()=>run(async()=>{
@@ -79,7 +79,7 @@ export default function AccountingWorkspace({credentials}){
  },'Accounting period created.');
  const applyChart=()=>run(async()=>{
   if(!selectedBook||!selectedChart)throw new Error('Select an accounting book and chart template.');
-  const result=await request({action:'apply-chart-template',bookId:selectedBook,chartTemplateId:selectedChart,effectiveDate:dateRange.from});
+  const result=await request({action:'apply-chart-template',bookId:selectedBook,chartTemplateId:selectedChart,effectiveDate:activeBook.standard_effective_from||dateRange.from});
   setNotice('Chart applied: '+result.accountCount+' accounts, '+result.approvedMappingCount+' approved statement mappings.');
  },'Chart template applied.');
 
@@ -169,6 +169,7 @@ export default function AccountingWorkspace({credentials}){
     <div className="acct-two"><label className="acct-field">Standard<select value={bookForm.standardCode} onChange={e=>setBookForm({...bookForm,standardCode:e.target.value,bookCode:e.target.value+'_MAIN',bookName:(STANDARD_LABELS[e.target.value]||e.target.value)+' statutory book'})}>{Object.entries(STANDARD_LABELS).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><label className="acct-field">Presentation currency<select value={bookForm.presentationCurrency} onChange={e=>setBookForm({...bookForm,presentationCurrency:e.target.value})}>{['RUB','EUR','USD','RSD','GBP','CHF'].map(c=><option key={c}>{c}</option>)}</select></label></div>
     <label className="acct-field">Book code<input value={bookForm.bookCode} onChange={e=>setBookForm({...bookForm,bookCode:e.target.value})}/></label>
     <label className="acct-field">Book name<input value={bookForm.bookName} onChange={e=>setBookForm({...bookForm,bookName:e.target.value})}/></label>
+    <label className="acct-field">Standard effective date<input type="date" value={bookForm.effectiveDate} onChange={e=>setBookForm({...bookForm,effectiveDate:e.target.value})}/></label>
     <button className="acct-primary" disabled={busy||!selectedEntity||!bookForm.bookCode.trim()||!bookForm.bookName.trim()} onClick={createBook}>CREATE ACCOUNTING BOOK</button>
    </article>
    <article className="core-panel"><div className="core-panel-head"><div><small>03 / CHART OF ACCOUNTS</small><h2>Load starter chart</h2></div></div>
