@@ -1,6 +1,6 @@
 # Universe Accounting Engine — architecture and rollout notes
 
-Status: Accounting engine migrations 001–019, chart-template application, statement formula engine and cash-flow prototype tested on an isolated Neon child branch. Production has not been changed.
+Status: Accounting engine migrations 001–020, chart-template application, statement formula engine and cash-flow prototype tested on an isolated Neon child branch. Production has not been changed.
 
 ## 1. Repository and runtime
 
@@ -238,7 +238,7 @@ Opening the Accounting tab does not load the full Data Center transaction ledger
 
 ## 9. Validation
 
-All migrations through 019 are applied on isolated Neon branch accounting-validation-20261224 only.
+All migrations through 020 are applied on isolated Neon branch accounting-validation-20261224 only.
 - Applied IFRS, US GAAP and RASBU starter charts to temporary test books.
 - Confirmed chart sizes: IFRS 34, US GAAP 33, RASBU 49 accounts.
 - Confirmed approved mappings were generated and standard/template mismatch protection remains active.
@@ -268,3 +268,8 @@ For the current KLEVO 2025 workbook and the test-only ООО «АЛЕКСАНД�
 The source category field was not used to identify revenue because imported card receipts appear under inconsistent categories. The reconciliation uses the bank operation type. Cash collection is reported separately because it is an internal cash-to-bank movement and must not be double-counted as revenue.
 
 These figures are diagnostic only. The test alias and workbook link are temporary records on the isolated Neon validation branch; no production entity, alias, journal entry or source transaction was changed.
+
+
+## 11. US GAAP 2025 historical period marker (migration 020)
+
+The US GAAP starter chart and version marker are available for 2025 as well as 2026. The 2025 marker is an internal effective-date record only; it is not a snapshot of the FASB Codification. This permits historical 2025 books to be created without assigning a 2026 version to a 2025 reporting period.
