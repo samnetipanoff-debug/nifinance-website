@@ -32,7 +32,7 @@ Status: design note for Universe Accounting Engine. This document distinguishes 
 ### Source hierarchy and verification
 - The Russian statutory chart of accounts for ordinary commercial organizations is associated with Ministry of Finance Order No. 94н dated 31 October 2000 and its Instructions for use.
 - A current authoritative copy of the Order and all amendments was not available from the official Ministry of Finance / official publication source in this research pass. Secondary legal databases surfaced the text, but they are not used here as the authority for loading the chart.
-- Therefore the 94н chart is identified as the source to verify, but no RASBU chart rows are seeded into the database yet. Before import, obtain and verify the official text and applicable amendments, including scope exceptions (for example, credit and budget organizations).
+- A 49-account starter subset has now been seeded from the 94н account structure, including selected 90/91 subaccounts. It is explicitly tagged as a starter subset, not a complete statutory working chart. The current official text and all amendments still require confirmation from an official MinFin / official publication source before statutory use; the accessible copies found in this pass were secondary legal databases. Scope exceptions (for example, credit and budget organizations) must be checked.
 - RASBU reporting and recognition cannot be implemented from the chart of accounts alone. Applicable federal accounting standards (ФСБУ), accounting regulations (ПБУ where still applicable), Ministry reporting formats and effective dates must be versioned separately.
 
 ### Universe implementation
@@ -55,12 +55,33 @@ The intended flow is:
 
 ## 5. Current implementation boundary
 
-Migrations 001–007 create the ledger foundation, posting controls, economic-event layer and SQL report functions. They do not yet include:
-- verified and populated charts of accounts for IFRS, US GAAP or RASBU;
-- approved statement templates or account mappings;
-- complete recognition/measurement rules under any standard;
-- opening balances, accruals, depreciation, provisions, inventory valuation or deferred tax;
-- consolidation and intercompany eliminations;
+Migrations 001–017 provide the ledger foundation, starter charts, standard-specific statement templates, approved template mappings, recursive formula evaluation, Trial Balance, General Ledger, P&L, Balance Sheet and a prototype cash-flow allocation function. They still do not include:
+- a complete or entity-approved chart of accounts for any standard;
+- complete recognition and measurement policies under IFRS, US GAAP or РСБУ;
+- verified statutory RASBU chart and reporting forms from official sources;
+- opening balance migration and reconciliation to source records;
+- accruals, depreciation, provisions, inventory valuation, leases, impairment, deferred tax and other policy-driven adjustments;
+- complete cash-flow statement classification and disclosure requirements;
+- equity roll-forward, consolidation and intercompany eliminations;
 - notes/disclosures or XBRL.
 
 Until those are implemented and reconciled, reports must be labelled as draft / incomplete and must not claim compliance with IFRS, US GAAP or РСБУ.
+
+
+## 6. Current seeded implementation (migration 012–017)
+
+| Standard | Starter chart | P&L | Balance sheet | Cash flow | Changes in equity |
+|---|---:|---|---|---|---|
+| IFRS | 34 accounts | Active: IAS 1 through 2026; IFRS 18 from 2027 | Active, separately versioned for 2027 | Active prototype | Draft |
+| US GAAP | 33 accounts | Active starter layout | Active starter layout | Active prototype | Draft |
+| РСБУ | 49-account subset | Active starter layout | Active starter layout | Active prototype | Draft |
+
+The IFRS and US GAAP charts are internal working charts, not prescribed charts. The RASBU chart is a starter subset, not a complete copy of Order 94н. Template mappings are system-generated from the chart template and are marked approved as internal presentation mappings; this does not approve the entity's accounting policy or prove standard compliance.
+
+The P&L formula engine supports nested subtotal/formula lines and rejects circular references. The Balance Sheet supports current/non-current group rollups and a balance check. The cash-flow prototype derives cash changes from journal entries and allocates them to cash-flow classes on counterpart accounts. This is not yet a full standard-compliant cash-flow presentation: complex compound entries, non-cash transactions, FX effects, restricted cash, and standard-specific classification require further logic and review.
+
+For IFRS, templates are date-versioned around IFRS 18's effective date. IFRS 18 applies to annual periods beginning on or after 1 January 2027, with earlier application permitted. See the IFRS Foundation's official standard page: https://www.ifrs.org/issued-standards/list-of-standards/ifrs-18-presentation-and-disclosure-in-financial-statements/.
+
+For US GAAP, the FASB Codification remains the authoritative source for nongovernmental entities (subject to SEC requirements for registrants). The starter chart and layouts do not encode the Codification's recognition, measurement or disclosure topics. See https://fasb.org/standards.
+
+For РСБУ, the seeded account subset references Order 94н, but the currently accessible text was from secondary databases rather than the official publication source. Do not use the template as a statutory chart until the authoritative current text and applicable amendments are verified. See the accessible secondary copy only for research: https://www.consultant.ru/document/cons_doc_LAW_29165/.
