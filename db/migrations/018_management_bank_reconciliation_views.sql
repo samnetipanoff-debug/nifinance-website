@@ -64,15 +64,16 @@ WITH workbook AS (
     date_trunc('month',accounting.try_parse_source_date(t.transaction_date))::date AS period_start,
     sum(t.amount) FILTER (
       WHERE t.direction='income'
-        AND t.source_data->>'operationType' IN ('Поступление по платежным картам','Оплата от покупателя','Инкассация')
+        AND t.source_data->>'operationType' IN ('Поступление по платежным картам','Оплата от покупателя')
     ) AS bank_sales_receipts,
-    sum(t.amount) FILTER (WHERE t.direction='income') AS all_bank_incoming,
-    sum(abs(t.amount)) FILTER (WHERE t.direction='expense') AS all_bank_outgoing,
+    sum(t.amount) FILTER (WHERE t.direction='income' AND t.currency='RUB') AS all_bank_incoming,
+    sum(abs(t.amount)) FILTER (WHERE t.direction='expense' AND t.currency='RUB') AS all_bank_outgoing,
     count(*) FILTER (
       WHERE t.direction='income'
-        AND t.source_data->>'operationType' IN ('Поступление по платежным картам','Оплата от покупателя','Инкассация')
+        AND t.source_data->>'operationType' IN ('Поступление по платежным картам','Оплата от покупателя')
     )::integer AS matched_receipt_rows,
     count(*)::integer AS bank_transaction_rows,
+    sum(t.amount) FILTER (WHERE t.direction='income' AND t.currency='RUB' AND t.source_data->>'operationType'='Инкассация') AS bank_cash_collection,
     count(*) FILTER (WHERE COALESCE(t.currency,'')<>'RUB')::integer AS non_rub_rows
   FROM public.dc_transactions t
   JOIN accounting.management_workbook_entity_links link
@@ -107,6 +108,7 @@ SELECT w.workspace_id,w.workbook_key,w.file_name,w.entity_id,w.entity_link_statu
     ELSE 'variance_over_0_5_percent'
   END AS bank_reconciliation_status,
   COALESCE(b.bank_sales_receipts,0) AS bank_sales_receipts_value,
+  COALESCE(b.bank_cash_collection,0) AS bank_cash_collection,
   COALESCE(b.all_bank_incoming,0) AS all_bank_incoming,
   COALESCE(b.all_bank_outgoing,0) AS all_bank_outgoing,
   COALESCE(b.matched_receipt_rows,0) AS matched_receipt_rows,
